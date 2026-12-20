@@ -58,7 +58,7 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
   return (
     <div className="space-y-4 sm:space-y-5">
       <p className="text-xs text-muted-foreground sm:text-sm">
-        보유 {positions.length}종목 · 시세 {newest ? fmtDateTime(newest) : "—"} 기준 (Yahoo Finance, 지연) · 롱(매수) 포지션 기준
+        보유 {positions.length}종목 · 시세 {newest ? fmtDateTime(newest) : "—"} 기준 (한국 네이버 증권 · 미국 Yahoo Finance, 지연) · 롱(매수) 포지션 기준
       </p>
 
       {!saved && (

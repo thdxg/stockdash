@@ -40,9 +40,9 @@ These are unvalidated rules, not financial advice.
 
 ## Data and refresh
 
-- Prices come from Yahoo Finance's public chart endpoint (`src/lib/market-data.ts`). It's free and needs no key, but it's unofficial and can be rate-limited or change. To switch to a keyed provider (Polygon, Finnhub, FMP, Tiingo, Alpha Vantage), reimplement `fetchHistory` with the same return shape.
+- Prices (`src/lib/market-data.ts`): Korean stocks/ETFs and the KOSPI/KOSDAQ indexes come from Naver's chart API (`api.stock.naver.com`), which has the confirmed KRX close and KRX-only volume. Yahoo's KRX daily bars were found to differ from the official close (e.g. 현대차 on 2026-12-18: Yahoo 272,500 vs KRX 274,500), so Yahoo is used only for US stocks, FX, commodities and crypto. Both are free, keyless and unofficial; to switch providers, reimplement `fetchHistory` with the same return shape.
 - The analysis is cached with `'use cache'` + `cacheLife('hours')`, so it reruns at most hourly. The **Refresh** button forces a rerun.
-- Edit the tracked universes in `src/lib/universe.ts` (US) and `src/lib/universe-kr.ts` (Korea). Korean stocks use Yahoo's KRX symbols (`005930.KS` for KOSPI, `.KQ` for KOSDAQ) with Korean display names.
+- Edit the tracked universes in `src/lib/universe.ts` (US) and `src/lib/universe-kr.ts` (Korea). Korean stocks use KRX codes with a market suffix (`005930.KS` for KOSPI, `.KQ` for KOSDAQ) and Korean display names.
 - Relative strength and the market stage use SPY (S&P 500) for the US and the KODEX 200 ETF for 코스피200 (not 코스피) in Korea; KOSDAQ (`.KQ`) stocks use the KOSDAQ index `^KQ11`. Yahoo has no VKOSPI, so Korea shows the benchmark's realized volatility instead.
 
 ## Futures, options and foreign flows (`/derivatives`)

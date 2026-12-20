@@ -14,7 +14,7 @@ import { MarketClock } from "@/components/shell/market-clock";
 import { titleFor } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
-const DELAY_NOTE = "시세는 Yahoo Finance·네이버 증권 기준이며 15~20분 이상 지연될 수 있습니다. 분석은 매시간 갱신됩니다.";
+const DELAY_NOTE = "시세는 한국 네이버 증권(KRX)·미국 Yahoo Finance 기준이며 15~20분 이상 지연될 수 있습니다. 분석은 매시간 갱신됩니다.";
 
 export function Header({ marketSwitch }: { marketSwitch?: React.ReactNode }) {
   const router = useRouter();

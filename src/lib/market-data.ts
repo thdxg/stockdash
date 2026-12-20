@@ -1,6 +1,12 @@
-// Market-data provider. Uses Yahoo Finance's public chart endpoint (free, no
-// API key, unofficial). To switch providers, reimplement `fetchHistory` with
-// the same return shape; nothing else depends on Yahoo.
+// Market-data provider.
+// - Korean stocks/ETFs (######.KS / .KQ) and the KOSPI/KOSDAQ/KOSPI200 indexes come from
+//   Naver's chart API (api.stock.naver.com): confirmed KRX closes and KRX-only volume.
+//   Yahoo's KRX daily bars were found to differ from the official close (e.g. 현대차
+//   2026-12-18: Yahoo 272,500 vs KRX 274,500, closing auction missing), which breaks the
+//   book's "confirmed close" rule.
+// - Everything else (US stocks, FX, commodities, crypto) comes from Yahoo Finance's public
+//   chart endpoint (free, no key, unofficial).
+// Both return the same `History` shape; nothing else depends on the provider.
 
 export type Bar = {
   t: number; // unix seconds
@@ -111,7 +117,93 @@ type YahooChart = {
   };
 };
 
+// ------------------------------------------------------------ Naver (KRX)
+
+const NAVER_INDEX: Record<string, { code: string; name: string }> = {
+  "^KS11": { code: "KOSPI", name: "코스피" },
+  "^KQ11": { code: "KOSDAQ", name: "코스닥" },
+  "^KS200": { code: "KPI200", name: "코스피 200" },
+};
+
+/** Symbols served from Naver: KRX stock/ETF codes and the Korean indexes above. */
+export function isNaverSymbol(symbol: string) {
+  return /^\d{6}\.(KS|KQ)$/i.test(symbol) || symbol.toUpperCase() in NAVER_INDEX;
+}
+
+type NaverDay = {
+  localDate: string; // YYYYMMDD
+  closePrice: number;
+  openPrice: number;
+  highPrice: number;
+  lowPrice: number;
+  accumulatedTradingVolume: number;
+};
+type NaverBasic = { stockName?: string; closePrice?: string; localTradedAt?: string };
+
+const NAVER_HEADERS = { "User-Agent": "Mozilla/5.0 (stockdash)" };
+
+async function naverJson<T>(url: string, label: string): Promise<T> {
+  const res = await fetch(url, { headers: NAVER_HEADERS, signal: AbortSignal.timeout(10_000) });
+  if (!res.ok) throw new Error(`${label}: HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+const ymd = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" }).replaceAll("-", "");
+
+async function fetchNaverHistory(symbol: string, years: number): Promise<History> {
+  const sym = symbol.toUpperCase();
+  const index = NAVER_INDEX[sym];
+  const code = index ? index.code : sym.slice(0, 6);
+  const now = new Date();
+  const start = new Date(now.getTime() - (years * 366 + 10) * 86_400_000);
+  const path = index ? `index/${code}` : `item/${code}`;
+  const [days, basic] = await Promise.all([
+    naverJson<NaverDay[]>(
+      `https://api.stock.naver.com/chart/domestic/${path}/day?startDateTime=${ymd(start)}0000&endDateTime=${ymd(now)}2359`,
+      symbol,
+    ),
+    index
+      ? Promise.resolve<NaverBasic>({})
+      : naverJson<NaverBasic>(`https://m.stock.naver.com/api/stock/${code}/basic`, symbol).catch(
+          (): NaverBasic => ({}),
+        ),
+  ]);
+  if (!Array.isArray(days)) throw new Error(`${symbol}: no data`);
+
+  const bars: Bar[] = [];
+  for (const d of days) {
+    if (!Number.isFinite(d.closePrice) || d.closePrice <= 0) continue;
+    const date = `${d.localDate.slice(0, 4)}-${d.localDate.slice(4, 6)}-${d.localDate.slice(6, 8)}`;
+    bars.push({
+      t: Date.parse(`${date}T09:00:00+09:00`) / 1000, // bar = KRX trading day (09:00 KST open)
+      o: d.openPrice || d.closePrice,
+      h: d.highPrice || d.closePrice,
+      l: d.lowPrice || d.closePrice,
+      c: d.closePrice,
+      v: d.accumulatedTradingVolume ?? 0, // KRX regular market (NXT not included)
+    });
+  }
+  if (bars.length === 0) throw new Error(`${symbol}: empty history`);
+
+  const last = bars[bars.length - 1];
+  const live = basic.closePrice ? Number(basic.closePrice.replaceAll(",", "")) : NaN;
+  const tradedAt = basic.localTradedAt ? Date.parse(basic.localTradedAt) / 1000 : NaN;
+  return {
+    symbol: sym,
+    name: index?.name ?? basic.stockName ?? sym,
+    currency: "KRW",
+    exchange: index ? "KRX" : sym.endsWith(".KQ") ? "KOSDAQ" : "KOSPI",
+    price: Number.isFinite(live) && live > 0 ? live : last.c,
+    marketTime: Number.isFinite(tradedAt) ? tradedAt : last.t,
+    bars,
+    provisional: isProvisional(sym, bars),
+  };
+}
+
+// ------------------------------------------------------------ Yahoo
+
 export async function fetchHistory(symbol: string, range = "2y"): Promise<History> {
+  if (isNaverSymbol(symbol)) return fetchNaverHistory(symbol, Number.parseInt(range, 10) || 2);
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
     symbol,
   )}?range=${range}&interval=1d&includePrePost=false`;

@@ -1,5 +1,5 @@
-// Korean market (KRX) universe. Every symbol below was checked against
-// Yahoo Finance's chart API for at least 200 daily closes over the last year.
+// Korean market (KRX) universe. Daily bars for these symbols come from Naver's
+// chart API (see market-data.ts); FX/US tiles still come from Yahoo.
 // Note: Yahoo does not serve VKOSPI, and ^KS200 has no daily history there,
 // so the KOSPI 200 tile uses the KODEX 200 ETF and no volatility index is set.
 // ^KQ11 (코스닥 지수) has 2y of daily history and is the benchmark for .KQ stocks.

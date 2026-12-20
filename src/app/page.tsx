@@ -62,7 +62,7 @@ async function Home() {
         <SectorRecs sectors={snap.sectors} stocks={snap.stocks} />
       </Section>
       <p className="text-xs text-muted-foreground md:hidden">
-        데이터 출처: Yahoo Finance, 선물·수급은 네이버 증권 (지연될 수 있음). 판정·점수는 검증되지 않은 가정값 규칙이며 투자 권유가 아닙니다.
+        데이터 출처: 한국 네이버 증권(KRX 종가), 미국 Yahoo Finance, 선물·수급 네이버 증권 (지연될 수 있음). 판정·점수는 검증되지 않은 가정값 규칙이며 투자 권유가 아닙니다.
       </p>
     </div>
   );
