@@ -33,6 +33,7 @@ import { irpLiveValue } from "@/lib/irp/state";
 import { fmtDateTime } from "@/lib/format";
 import { AddPositionDialog, CloseDialog, DeletePositionButton, StopDialog } from "./position-dialogs";
 import { WatchlistPanel, type WatchRow } from "./watchlist-panel";
+import { HoldingEvents } from "./holding-events";
 
 export const metadata = { title: "포트폴리오 · StockDash" };
 
@@ -127,6 +128,15 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
           손절가는 손실 상한이 아닙니다. 갭 하락·하한가(한국 ±30%)·거래정지·미체결이면 손절가보다 훨씬 낮게 체결될 수 있습니다. 판정은 종가 기준이며
           실제 체결은 더 불리할 수 있습니다.
         </p>
+      </Section>
+
+      <Section
+        title="보유 종목 이벤트·공시"
+        description="다가오는 실적·공시 일정과 최근 주요 공시 (책 밖 레이어: 사실만 표시). 미확인은 '없음'이 아닙니다 — 주문·보유 판단 전 DART·KIND(미국 EDGAR)에서 확인하세요."
+      >
+        <Suspense fallback={<Skeleton className="h-32" />}>
+          <HoldingEvents positions={positions} />
+        </Suspense>
       </Section>
 
       <Section title="포지션 계산기" description="관심 종목의 계산기 아이콘을 누르거나 아래에서 바로 계산하세요.">

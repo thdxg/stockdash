@@ -90,6 +90,9 @@ async function Validation() {
   const byMa = groupStats(obs, (r) => [r.maType], MA_ORDER);
   const byStage = groupStats(obs, (r) => [r.marketStage ?? "none"], STAGE_ORDER);
   const byVersion = groupStats(obs, (r) => [r.assumptionsVersion]);
+  const byEventCheck = groupStats(obs, (r) => [r.eventCheck ?? "none"], ["checked", "partial", "unknown", "none"]);
+  const eventCheckLabel = (k: string) =>
+    ({ checked: "공시 확인됨", partial: "일부 확인 (실적 일정만)", unknown: "공시 미확인", none: "기록 없음 (v4 이전)" })[k] ?? k;
 
   const decisionLabel = (k: string) => (k === "all" ? "전체" : DECISION_KO[k as keyof typeof DECISION_KO] ?? k);
   const flagLabel = (k: string) => WAIT_FLAG_KO[k as WaitFlagId] ?? k;
@@ -144,6 +147,14 @@ async function Validation() {
             <GroupTable title="A~F 위치 유형별" description="20·60·200일선 위치 (관찰 분류이며 매수 신호가 아님)" h={h} groups={byMa} label={maLabel} minN={minN} />
             <GroupTable title="시장 단계별" description="종목이 속한 지수의 기록일 시장 단계 (제29장: 국면별로 나눠 봅니다)" h={h} groups={byStage} label={stageLabel} minN={minN} />
             <GroupTable title="가정값 버전별" description="규칙을 바꾸면 새 버전 = 새 가설. 버전끼리 섞어 평가하지 않습니다." h={h} groups={byVersion} label={(k) => k} minN={minN} />
+            <GroupTable
+              title="공시 확인 상태별"
+              description="판정 당시 이벤트·공시 소스가 응답했는지 (책 밖 레이어). 미확인 판정은 확인된 판정과 섞어 해석하지 않습니다."
+              h={h}
+              groups={byEventCheck}
+              label={eventCheckLabel}
+              minN={minN}
+            />
           </TabsContent>
         ))}
       </Tabs>

@@ -12,9 +12,28 @@ import { isKrxCode, primaryLabel, priceDigits, secondaryLabel } from "@/lib/mark
 import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Delta } from "./delta";
+import { EventBadges } from "@/components/analysis/event-badges";
 import { AssumptionTag, DecisionBadge, PositionBadge, ProvisionalTag, ScoreMeter } from "./signal-badge";
 
-type Key = "symbol" | "price" | "change1d" | "change1m" | "change3m" | "position" | "rs60" | "rsi" | "fromHigh" | "score" | "decision";
+type Key =
+  | "symbol"
+  | "price"
+  | "change1d"
+  | "change1m"
+  | "change3m"
+  | "position"
+  | "rs60"
+  | "rsi"
+  | "fromHigh"
+  | "score"
+  | "decision"
+  | "events";
+
+/** Something on the events layer worth seeing: an event in the window, the ch16 warning or a KRX risk tag. */
+const eventWeight = (s: StockAnalysis) =>
+  (s.events?.risk.some((r) => r.state === "yes" && r.id !== "preferred") ? 4 : 0) +
+  (s.events?.near.length ? 2 : 0) +
+  (s.volEventWarning ? 1 : 0);
 
 const POSITION_ORDER: MaPositionCode[] = ["A", "B", "C", "D", "E", "watch", "ignore", "F", "na"];
 const POSITION_KO: Record<MaPositionCode, string> = {
@@ -40,6 +59,8 @@ const value = (s: StockAnalysis, k: Key): string | number | null => {
       return s.rsPct[60];
     case "decision":
       return -DECISION_ORDER[s.decision.decision];
+    case "events":
+      return eventWeight(s);
     default:
       return s[k];
   }
@@ -56,6 +77,12 @@ const COLS: { key: Key; label: string; title?: string; align?: "right"; hide?: b
   { key: "rsi", label: "RSI(14)", align: "right", hide: true },
   { key: "fromHigh", label: "52주 종가고점 대비", align: "right", hide: true },
   { key: "score", label: "점수*", title: "참고 점수 (가정값·미검증)" },
+  {
+    key: "events",
+    label: "이벤트·위험",
+    title: "±3거래일 이벤트, 고변동+이벤트 경고, KRX 위험군 태그. '공시 미확인'은 통과가 아님",
+    hideSm: true,
+  },
   { key: "decision", label: "판정" },
 ];
 
@@ -65,6 +92,7 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
   const [sector, setSector] = useState("all");
   const [decision, setDecision] = useState<Decision | "all">("all");
   const [position, setPosition] = useState<MaPositionCode | "all">("all");
+  const [eventsOnly, setEventsOnly] = useState(false);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "decision", dir: -1 });
 
@@ -74,6 +102,7 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
       .filter((s) => sector === "all" || s.sectorId === sector)
       .filter((s) => decision === "all" || s.decision.decision === decision)
       .filter((s) => position === "all" || s.position.code === position)
+      .filter((s) => !eventsOnly || eventWeight(s) > 0 || s.events?.risk.some((r) => r.state === "yes"))
       .filter((s) => !query || s.symbol.toLowerCase().includes(query) || s.name.toLowerCase().includes(query))
       .sort((a, b) => {
         const av = value(a, sort.key);
@@ -83,7 +112,7 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
         const c = (av < bv ? -1 : av > bv ? 1 : 0) * sort.dir;
         return c || b.score - a.score;
       });
-  }, [stocks, sector, decision, position, q, sort]);
+  }, [stocks, sector, decision, position, eventsOnly, q, sort]);
 
   const selectCls =
     "h-8 rounded-md border border-input bg-transparent px-2 text-base outline-none sm:text-sm focus-visible:ring-2 focus-visible:ring-ring/50";
@@ -142,6 +171,10 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
               </option>
             ))}
           </select>
+          <label className="flex items-center gap-1.5 text-xs">
+            <input type="checkbox" checked={eventsOnly} onChange={(e) => setEventsOnly(e.target.checked)} />
+            이벤트·위험군만
+          </label>
           <span className="ml-auto text-xs text-muted-foreground">{rows.length}개 표시</span>
         </div>
         <div className="max-h-[calc(100dvh-15rem)] min-h-[420px] overflow-auto rounded-md border">
@@ -188,6 +221,9 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
                   <TableCell className="hidden text-right tabular-nums md:table-cell">{fmtNum(s.rsi, 0)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums md:table-cell">{fmtPct(s.fromHigh)}</TableCell>
                   <TableCell><ScoreMeter score={s.score} className="[&>div]:hidden sm:[&>div]:block" /></TableCell>
+                  <TableCell className="hidden sm:table-cell">
+                    <EventBadges events={s.events} volWarning={s.volEventWarning} className="max-w-56" />
+                  </TableCell>
                   <TableCell title={s.decision.summary}>
                     <DecisionBadge decision={s.decision.decision} marketOverride={s.decision.marketOverride} />
                   </TableCell>

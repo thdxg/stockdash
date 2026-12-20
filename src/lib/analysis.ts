@@ -13,11 +13,13 @@
 import type { Bar, History } from "./market-data";
 import { atr, change, macd, mean, median, rsi, smaSeries, smaSlope, volatility } from "./indicators";
 import { classifyMaPosition, type MaPosition, type MaPositionCode } from "./ma-position";
+import { nearEvents, offsetLabel, upcomingEvents, type NearEvent } from "./events/classify";
+import { EVENT_KIND_KO, type AlertLevel, type CoverageStatus, type RiskTag, type StockEvents } from "./events/types";
 
 // ---------------------------------------------------------------- 가정값
 
 /** Version tag shown next to every score/threshold ("가정값·미검증"). */
-export const ASSUMPTIONS_VERSION = "가정값 v2";
+export const ASSUMPTIONS_VERSION = "가정값 v3";
 
 /**
  * Every number the rules below use. None of these is validated (ch29): they are
@@ -59,6 +61,15 @@ export const ASSUMED = {
     nearMa: 0.03, // close within ±3% of SMA20 or SMA60
     maxVolContraction: 1, // pullback avg volume ≤ advance avg volume
   },
+  /**
+   * Event wait flag (ch25 #9): a 실적 or major disclosure (유상증자, CB/BW, 최대주주 변경,
+   * 주식담보) within this many trading days of the last confirmed close → 관망.
+   */
+  eventWindowDays: 3,
+  /** High-volatility warning (ch16): ATR% at or above this universe percentile … */
+  highAtrPercentile: 80,
+  /** … with a major event scheduled within this many trading days ahead. */
+  eventWarnDays: 10,
   /** Sector stance by rank: top/bottom N with these score bounds. */
   stance: { topN: 3, minTopScore: 55, maxBottomScore: 50 },
 } as const;
@@ -153,7 +164,9 @@ export type WaitFlagId =
   | "sectorWeak"
   | "weakRS"
   | "illiquid"
-  | "poorRR";
+  | "poorRR"
+  | "event"
+  | "tradingRisk";
 
 export type WaitFlag = { id: WaitFlagId; label: string; detail: string; recheck: string };
 
@@ -163,6 +176,26 @@ export type StockDecision = {
   flags: WaitFlag[]; // reasons to wait (ch25)
   recheck: string[]; // 재검토 조건, one per flag
   marketOverride: boolean; // the market stage alone forced 관망
+  /** Disclosure coverage the decision was made with; null = the events layer was not consulted. */
+  eventCheck: CoverageStatus | null;
+};
+
+/** What the chart layer reads from the events layer (outside the book) for one stock. */
+export type EventContext = {
+  coverage: CoverageStatus;
+  near: NearEvent[]; // major events within ASSUMED.eventWindowDays
+  halted: boolean | null;
+  managed: boolean | null;
+  alert: AlertLevel | null; // null = 미확인
+};
+
+/** Event facts carried with each analysis (screener/picks badges, stock page). */
+export type EventSummary = {
+  coverage: CoverageStatus;
+  note: string;
+  near: NearEvent[];
+  upcoming: NearEvent[]; // major events within ASSUMED.eventWarnDays ahead
+  risk: RiskTag[];
 };
 
 export type MarketStage = "active" | "reduce" | "hold";
@@ -203,6 +236,9 @@ export type StockAnalysis = Metrics & {
   reasons: string[]; // supporting facts
   risks: string[]; // facts to be careful about
   spark: number[];
+  events: EventSummary | null; // null = events layer not consulted
+  atrPctPct: number | null; // percentile of atrPct within the universe
+  volEventWarning: string | null; // high ATR% + scheduled event (ch16), a warning only
 };
 
 export type BreadthValue = {
@@ -610,6 +646,8 @@ export const WAIT_FLAG_KO: Record<WaitFlagId, string> = {
   weakRS: "상대강도 약함",
   illiquid: "유동성 부족",
   poorRR: "손익비 불리",
+  event: "이벤트 임박",
+  tradingRisk: "거래 위험",
 };
 
 export const STAGE_KO: Record<MarketStage, string> = {
@@ -626,6 +664,7 @@ export type DecisionContext = {
   sectorStance: Stance | null;
   sectorName: string | null;
   currency: string;
+  events?: EventContext;
 };
 
 /**
@@ -651,6 +690,38 @@ export function decide(m: Metrics, ctx: DecisionContext): StockDecision {
       flag("sectorWeak", "업종 약세", `${ctx.sectorName ?? "소속 업종"}이 업종 순위 하위`, "업종 순위가 중립 이상으로 회복될 때"),
     );
 
+  const ev = ctx.events;
+  const eventCheck = ev?.coverage ?? null;
+
+  // Trading-risk exclusions (ch14, ch25 #9): no order can be relied on while halted or managed.
+  const hard = [ev?.halted ? "거래정지" : null, ev?.managed ? "관리종목" : null, ev?.alert === "risk" ? "투자위험 지정" : null].filter(
+    (x): x is string => !!x,
+  );
+  if (hard.length)
+    return {
+      decision: "exclude",
+      summary: `${hard.join("·")}: 신규 매수 대상에서 배제 (주문·손절 실행을 가정할 수 없음)`,
+      flags,
+      recheck: ["거래 재개·지정 해제를 KIND·DART 공시로 확인한 뒤 위치 유형부터 재판정", ...flags.map((f) => f.recheck)],
+      marketOverride: false,
+      eventCheck,
+    };
+  if (ev?.alert === "warning")
+    flags.push(
+      flag("tradingRisk", "거래 위험", "투자경고 종목 지정 (시장경보)", "투자경고 지정 해제(KIND) 확인 후"),
+    );
+  if (ev && ev.near.length)
+    flags.push(
+      flag(
+        "event",
+        "이벤트 임박",
+        ev.near
+          .map((e) => `${EVENT_KIND_KO[e.kind]} ${e.date} (${offsetLabel(e.offset)}) — ${e.title}`)
+          .join(" / ") + ` · 참고 기준 ±${ASSUMED.eventWindowDays}거래일, 미검증`,
+        "이벤트 이후 종가 확인",
+      ),
+    );
+
   // Exclusions: positions the author says not to bother with.
   if (p.code === "F" || p.code === "ignore") {
     return {
@@ -662,6 +733,7 @@ export function decide(m: Metrics, ctx: DecisionContext): StockDecision {
       flags,
       recheck: ["200일선 위 종가 회복과 60일선 상승 전환 후 위치 유형 재판정", ...flags.map((f) => f.recheck)],
       marketOverride: false,
+      eventCheck,
     };
   }
 
@@ -761,13 +833,20 @@ export function decide(m: Metrics, ctx: DecisionContext): StockDecision {
 
   const marketOverride = flags.length > 0 && flags.every((f) => f.id === "marketConflict");
   const decision: Decision = flags.length ? "wait" : "review";
+  // Unknown disclosures are never "passed" (ch14): say so on a 매수 검토.
+  const unchecked =
+    eventCheck === "unknown"
+      ? " · 공시 미확인(통과 아님): 주문 전 DART·KIND 확인"
+      : eventCheck === "partial"
+        ? " · 공시 일부 미확인: 주문 전 공시 확인"
+        : "";
   const summary =
     decision === "review"
-      ? `${p.label}. 보류 사유 없음 — 손절가·수량을 정한 뒤 진입 조건 확인${ctx.stage === "reduce" ? " (시장 단계: 규모 줄여 검토)" : ""}`
+      ? `${p.label}. 보류 사유 없음 — 손절가·수량을 정한 뒤 진입 조건 확인${ctx.stage === "reduce" ? " (시장 단계: 규모 줄여 검토)" : ""}${unchecked}`
       : marketOverride
         ? `종목 조건은 충족하지만 ${ctx.stageLabel} 시장 단계가 '신규 매수 보류'라 관망`
         : `관망: ${flags.map((f) => f.label).join(", ")}`;
-  return { decision, summary, flags, recheck: [...new Set(flags.map((f) => f.recheck))], marketOverride };
+  return { decision, summary, flags, recheck: [...new Set(flags.map((f) => f.recheck))], marketOverride, eventCheck };
 }
 
 // ---------------------------------------------------------------- stock
@@ -776,9 +855,10 @@ export function analyzeStock(
   h: History,
   bench: History | undefined,
   sector: { id: string; name: string; score: number; stance: Stance; etf: string; history?: History } | null,
-  opts: { benchLabel: string; name?: string; stage: MarketStage | null; stageLabel?: string },
+  opts: { benchLabel: string; name?: string; stage: MarketStage | null; stageLabel?: string; events?: StockEvents | null },
 ): StockAnalysis {
   const m = computeMetrics(h, bench, sector?.history);
+  const summary = opts.events ? summarizeEvents(h, opts.events) : null;
   const s = scoreStock(m, sector?.score ?? null);
   const facts = stockFacts(m, opts.benchLabel);
   if (sector && sector.stance === "Overweight") facts.reasons.push(`상위 업종 소속 (${sector.name})`);
@@ -802,6 +882,7 @@ export function analyzeStock(
       sectorStance: sector?.stance ?? null,
       sectorName: sector?.name ?? null,
       currency: h.currency,
+      events: summary ? eventContext(summary) : undefined,
     }),
     stage: opts.stage,
     rsPct: empty,
@@ -809,7 +890,69 @@ export function analyzeStock(
     reasons: facts.reasons,
     risks: facts.risks,
     spark: h.bars.slice(-30).map((b) => b.c),
+    events: summary,
+    atrPctPct: null,
+    volEventWarning: null,
   };
+}
+
+// ---------------------------------------------------------------- events (read from the outside layer)
+
+const barDate = (t: number, currency: string) =>
+  new Date(t * 1000).toLocaleDateString("en-CA", { timeZone: currency === "KRW" ? "Asia/Seoul" : "America/New_York" });
+
+/** Places the events layer's facts on this stock's confirmed trading days. */
+export function summarizeEvents(h: History, ev: StockEvents): EventSummary {
+  const dates = confirmed(h).map((b) => barDate(b.t, h.currency));
+  const last = dates[dates.length - 1] ?? "";
+  return {
+    coverage: ev.coverage.status,
+    note: ev.coverage.note,
+    near: nearEvents(ev.events, dates, ASSUMED.eventWindowDays),
+    upcoming: last ? upcomingEvents(ev.events, last, ASSUMED.eventWarnDays) : [],
+    risk: ev.risk,
+  };
+}
+
+function eventContext(s: EventSummary): EventContext {
+  const state = (id: RiskTag["id"]) => {
+    const t = s.risk.find((r) => r.id === id);
+    return !t || t.state === "unknown" ? null : t.state === "yes";
+  };
+  const alertTag = s.risk.find((r) => r.id === "alert");
+  return {
+    coverage: s.coverage,
+    near: s.near,
+    halted: state("halted"),
+    managed: state("managed"),
+    alert: alertTag?.state === "yes" ? (alertTag.level ?? null) : null,
+  };
+}
+
+/** Percentile (0–100) of `v` within `population` (ties count half). */
+export function percentileOf(v: number, population: number[]): number | null {
+  if (population.length < 2) return null;
+  let below = 0;
+  let ties = 0;
+  for (const x of population) {
+    if (x < v) below++;
+    else if (x === v) ties++;
+  }
+  return ((below + Math.max(0, ties - 1) / 2) / (population.length - 1)) * 100;
+}
+
+/**
+ * ch16 [필수]: high volatility + a scheduled 실적/주요 공시 → a warning badge.
+ * Low volatility is never shown as "safe". Not a wait flag by itself.
+ */
+export function withVolEventWarning<T extends StockAnalysis>(s: T, atrPopulation: number[]): T {
+  const pct = s.atrPct != null ? percentileOf(s.atrPct, atrPopulation) : null;
+  const next = s.events?.upcoming[0];
+  const warn =
+    pct != null && pct >= ASSUMED.highAtrPercentile && next
+      ? `고변동성(ATR% ${(s.atrPct! * 100).toFixed(1)}%, 유니버스 ${Math.round(pct)}백분위) + ${EVENT_KIND_KO[next.kind]} 예정 ${next.date} (${offsetLabel(next.offset)}): 갭·손절 미끄러짐 위험 (참고 기준 ${ASSUMED.highAtrPercentile}백분위·${ASSUMED.eventWarnDays}거래일, 미검증)`
+      : null;
+  return { ...s, atrPctPct: pct, volEventWarning: warn };
 }
 
 /**

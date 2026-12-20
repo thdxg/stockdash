@@ -6,6 +6,7 @@ import { fmtPrice } from "@/lib/format";
 import { Delta } from "./delta";
 import { AssumptionTag, DecisionBadge, PositionBadge, ProvisionalTag, ScoreMeter } from "./signal-badge";
 import { Sparkline } from "./sparkline";
+import { EventBadges } from "@/components/analysis/event-badges";
 
 export function TopPicks({ stocks }: { stocks: StockAnalysis[] }) {
   return (
@@ -37,6 +38,7 @@ export function TopPicks({ stocks }: { stocks: StockAnalysis[] }) {
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <Sparkline data={s.spark} label={`${primaryLabel(s)} 30일 추이`} />
+              <EventBadges events={s.events} volWarning={s.volEventWarning} />
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1">
                   <ScoreMeter score={s.score} />

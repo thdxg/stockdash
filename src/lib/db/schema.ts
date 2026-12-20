@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -165,6 +165,14 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
          created_at timestamptz NOT NULL DEFAULT now(),
          updated_at timestamptz NOT NULL DEFAULT now()
        )`,
+    ],
+  },
+  {
+    version: 4,
+    statements: [
+      // Disclosure coverage the decision was made with: checked / partial / unknown (공시 미확인).
+      // The ch25 'event' wait flag itself is stored in wait_flags like every other flag.
+      `ALTER TABLE decision_snapshots ADD COLUMN IF NOT EXISTS event_check text`,
     ],
   },
 ];

@@ -7,6 +7,8 @@ import { getStockDetail } from "@/lib/snapshot";
 import { SCORE_MAX, type ScoreParts } from "@/lib/analysis";
 import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
 import { DecisionCard } from "@/components/analysis/decision-card";
+import { EventCard } from "@/components/analysis/event-card";
+import { EventBadges } from "@/components/analysis/event-badges";
 import { WatchToggle } from "@/components/analysis/watch-toggle";
 import { PositionCalculator } from "@/components/portfolio/position-calculator";
 import { RsTable } from "@/components/analysis/rs-table";
@@ -118,6 +120,7 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
             <DecisionBadge decision={a.decision.decision} marketOverride={a.decision.marketOverride} className="text-sm" />
             <WatchToggle symbol={a.symbol} name={a.name} />
           </div>
+          <EventBadges events={a.events} volWarning={a.volEventWarning} className="mt-1" />
           <p className="text-muted-foreground">
             {secondaryLabel(a)} · {detail.exchange}
             {a.sectorName ? ` · ${a.sectorName}` : ""}
@@ -149,6 +152,8 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
         </Card>
         <DecisionCard detail={detail} />
       </div>
+
+      <EventCard detail={detail} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">

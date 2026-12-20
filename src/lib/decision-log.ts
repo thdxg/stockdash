@@ -15,6 +15,7 @@
 import { getDb } from "./db/client";
 import { computeSnapshot, type Snapshot } from "./snapshot";
 import type { Decision, MarketStage, WaitFlagId } from "./analysis";
+import type { CoverageStatus } from "./events/types";
 import type { MaPositionCode } from "./ma-position";
 import type { MarketId } from "./universe";
 
@@ -38,6 +39,8 @@ export type DecisionRow = {
   marketStage: MarketStage | null;
   sectorId: string | null;
   assumptionsVersion: string;
+  /** Disclosure coverage at decision time; null on rows recorded before schema v4. */
+  eventCheck: CoverageStatus | null;
   createdAt?: string;
 };
 
@@ -68,6 +71,7 @@ export function rowsFromSnapshot(snap: Snapshot): { tradeDate: string | null; ro
       marketStage: s.stage,
       sectorId: s.sectorId,
       assumptionsVersion: snap.assumptions,
+      eventCheck: s.decision.eventCheck,
     });
   }
   return { tradeDate, rows, stale };
@@ -115,8 +119,8 @@ export async function recordDecisions(marketId: MarketId, opts: { force?: boolea
     for (const r of rows) {
       await tx.query(
         `INSERT INTO decision_snapshots
-           (trade_date, market, symbol, close, decision, wait_flags, ma_type, score, market_stage, sector_id, assumptions_version, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, now())
+           (trade_date, market, symbol, close, decision, wait_flags, ma_type, score, market_stage, sector_id, assumptions_version, event_check, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, now())
          ON CONFLICT (trade_date, market, symbol) DO UPDATE SET
            close = EXCLUDED.close,
            decision = EXCLUDED.decision,
@@ -126,6 +130,7 @@ export async function recordDecisions(marketId: MarketId, opts: { force?: boolea
            market_stage = EXCLUDED.market_stage,
            sector_id = EXCLUDED.sector_id,
            assumptions_version = EXCLUDED.assumptions_version,
+           event_check = EXCLUDED.event_check,
            created_at = now()`,
         [
           r.tradeDate,
@@ -139,6 +144,7 @@ export async function recordDecisions(marketId: MarketId, opts: { force?: boolea
           r.marketStage,
           r.sectorId,
           r.assumptionsVersion,
+          r.eventCheck,
         ],
       );
     }
@@ -158,6 +164,7 @@ type DbRow = {
   market_stage: string | null;
   sector_id: string | null;
   assumptions_version: string;
+  event_check: string | null;
   created_at: Date | string;
 };
 
@@ -179,6 +186,7 @@ export async function listDecisionRows(marketId: MarketId): Promise<DecisionRow[
     marketStage: r.market_stage as MarketStage | null,
     sectorId: r.sector_id,
     assumptionsVersion: r.assumptions_version,
+    eventCheck: (r.event_check as CoverageStatus | null) ?? null,
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
   }));
 }

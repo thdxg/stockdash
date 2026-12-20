@@ -56,6 +56,19 @@ These are unvalidated rules, not financial advice.
 - Edit the tracked universes in `src/lib/universe.ts` (US) and `src/lib/universe-kr.ts` (Korea). Korean stocks use KRX codes with a market suffix (`005930.KS` for KOSPI, `.KQ` for KOSDAQ) and Korean display names.
 - Relative strength and the market stage use SPY (S&P 500) for the US and the KODEX 200 ETF for 코스피200 (not 코스피) in Korea; KOSDAQ (`.KQ`) stocks use the KOSDAQ index `^KQ11`. Yahoo has no VKOSPI, so Korea shows the benchmark's realized volatility instead.
 
+## Events and disclosures (outside the book)
+
+`src/lib/events/` collects facts the chart cannot show; it never changes A–F types or indicators. Its own assumptions carry `EVENTS_ASSUMPTIONS_VERSION` (`이벤트 가정값 v1`: 30-day DART lookback, 45-day horizon, the title keyword lists).
+
+- **Korea**: DART OpenAPI (`DART_API_KEY`): `corpCode.xml` maps the stock code to DART's corp code, `list.json` returns the last 30 days of filings. Titles are classified as 실적(잠정실적·손익구조 변동), 유상증자, CB/BW(EB 포함), 최대주주 변경, 주식담보 (only when the title says 담보; pledges inside 대량보유 reports are not read), 거래소 조치, 기타. DART has no future schedule, so upcoming dates come from the research notes only.
+- **US**: no free keyless earnings calendar was found (Yahoo's calendar endpoints need a session crumb, its chart API returns no earnings, Naver has none). With `FINNHUB_API_KEY` (free plan) the Finnhub earnings calendar is used (status "일부 확인": dilution filings stay unchecked); without it, only the dated `events` of `data/insights/us.json` that name the symbol, labeled "리서치 노트(에이전트 작성)".
+- **KRX risk groups**: 거래정지 (Naver per-stock trading status) and 관리종목 (Naver's 관리종목 lists) are automatic; 우선주 from the code's last character; 신규상장 = fewer than 200 confirmed bars. 투자주의·경고·위험 has no free source and stays "미확인" with KIND/DART links.
+- **Defaults**: no key, a failed request or a missing mapping gives **공시 미확인**, never "no events". Each source is cached per day (`'use cache'` keyed by date) and failures are not cached.
+- **Chart layer reads it** (ch25 #9, ch16; `가정값 v3`): a 실적 or major filing within ±3 trading days of the last confirmed close raises the `event` wait flag (재검토: 이벤트 이후 종가 확인); 거래정지·관리종목·투자위험 → 배제; 투자경고 → 관망 (`tradingRisk`); ATR% at or above the universe's 80th percentile with a major event within 10 trading days → a warning badge. Unknown coverage does not invent a wait reason, but a 매수 검토 then says "공시 미확인(통과 아님)". `decision_snapshots` stores the flags and the coverage (`event_check`, schema v4); `/validation` groups by it.
+- **Screens**: 이벤트·공시 card on the stock page (facts / judgement apart, DART·KIND·EDGAR links), upcoming events of open positions on `/portfolio`, event and risk badges in the screener and picks.
+
+Checks: `npx tsx scripts/check-events.ts`.
+
 ## Futures, options and foreign flows (`/derivatives`)
 
 `src/lib/naver.ts` fetches from Naver's mobile stock API (`m.stock.naver.com`, free, no key, unofficial; futures 20 min delayed). KRX's data portal now requires a login, and Yahoo has no Korean derivatives or flow data. `src/lib/derivatives.ts` does the analysis, following chapters 17–18 of the book:
@@ -132,6 +145,8 @@ The first step toward validating the rules (ch29): the decisions are recorded ev
 | `DATABASE_URL` | On Vercel | Postgres connection string (Neon, Vercel Postgres, Supabase…). Tables are created automatically on first use. |
 | `APP_PASSWORD` | No | If set, the **whole site** (market pages included) requires logging in at `/login` (`src/proxy.ts`); private server actions also check the session themselves. |
 | `CRON_SECRET` | For the decision recorder | Any long random string. Vercel Cron sends it as `Authorization: Bearer …` to `/api/cron/record-decisions`; without it the recorder refuses to run. |
+| `DART_API_KEY` | No | DART OpenAPI key (free, opendart.fss.or.kr) for Korean disclosures. Without it every Korean stock shows 공시 미확인. |
+| `FINNHUB_API_KEY` | No | Finnhub key (free plan) for US earnings dates. Without it only research-note dates are shown and coverage stays 미확인. |
 | `AUTH_SECRET` | With `APP_PASSWORD` in production | Any long random string; signs the session cookie (`openssl rand -base64 32`). |
 
 - **Without `APP_PASSWORD` there is no login**: anyone who has the URL can read and edit the portfolio, plans and journal. Set `APP_PASSWORD` and `AUTH_SECRET` if the deployment URL may be shared.

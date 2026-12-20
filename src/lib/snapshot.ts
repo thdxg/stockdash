@@ -10,6 +10,7 @@ import {
   computeBreadth,
   computeMetrics,
   windowReturn,
+  withVolEventWarning,
   type Decision,
   type IndexState,
   type Regime,
@@ -19,6 +20,8 @@ import {
 import { confirmedBars, fetchHistory, fetchMany, type History } from "./market-data";
 import { smaSeries, volatility } from "./indicators";
 import { MARKETS, benchmarkFor, marketForSymbol, sectorOf } from "./markets";
+import { getEventsSafe } from "./events";
+import { EVENTS_ASSUMPTIONS_VERSION, type StockEvents } from "./events/types";
 import type { MarketConfig, MarketId, MarketTicker } from "./universe";
 
 export type MarketTile = MarketTicker & {
@@ -37,6 +40,7 @@ export type Snapshot = {
   generatedAt: number; // when this analysis ran (ms)
   provisional: boolean; // some last bars were intraday (장중 잠정) when this ran
   assumptions: string; // version tag of the 가정값 used
+  eventsVersion: string; // version tag of the events layer (outside the book)
   market: MarketTile[];
   regime: Regime;
   sectors: SectorAnalysis[];
@@ -99,6 +103,11 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
   const stockSymbols = Array.from(new Set(cfg.sectors.flatMap((s) => s.stocks)));
   const stockHistories = stockSymbols.map((s) => results.get(s)).filter((h): h is History => !!h);
   const breadth = computeBreadth(stockHistories);
+  // Events layer (outside the book): disclosures, earnings dates, KRX risk groups. Cached per day.
+  const events = await getEventsSafe(
+    marketId,
+    stockHistories.map((h) => ({ symbol: h.symbol, name: name(h.symbol) ?? h.name, bars: confirmedBars(h).length })),
+  );
   const volH = cfg.volatility ? results.get(cfg.volatility) : undefined;
   const volLabel = cfg.tickers.find((t) => t.symbol === cfg.volatility)?.label ?? "VIX";
   const realized = bench ? volatility(confirmedBars(bench).map((b) => b.c)) : null;
@@ -138,15 +147,18 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
           sec
             ? { id: sec.id, name: sec.name, score: sec.score, stance: sec.stance, etf: sec.etf, history: results.get(sec.etf) }
             : null,
-          { benchLabel: b.label, name: name(sym), ...stageOf(sym) },
+          { benchLabel: b.label, name: name(sym), ...stageOf(sym), events: events[h.symbol] ?? null },
         ),
       ];
     });
   });
+  const atrPopulation = analyzed.flatMap((s) => (s.atrPct != null ? [s.atrPct] : []));
   const stocks = assignRsPercentiles(analyzed, (s, w) => {
     const h = results.get(s.symbol);
     return h ? windowReturn(h, w) : null;
-  }).sort((a, b) => DECISION_ORDER[a.decision.decision] - DECISION_ORDER[b.decision.decision] || b.score - a.score);
+  })
+    .map((s) => withVolEventWarning(s, atrPopulation))
+    .sort((a, b) => DECISION_ORDER[a.decision.decision] - DECISION_ORDER[b.decision.decision] || b.score - a.score);
 
   const market: MarketTile[] = cfg.tickers.flatMap((t) => {
     const h = results.get(t.symbol);
@@ -166,6 +178,7 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
     generatedAt: Date.now(),
     provisional: stockHistories.some((h) => h.provisional),
     assumptions: ASSUMPTIONS_VERSION,
+    eventsVersion: EVENTS_ASSUMPTIONS_VERSION,
     market,
     regime,
     sectors,
@@ -202,6 +215,8 @@ export type StockDetail = {
   sector: { name: string; etf: string; rank: number; stance: SectorAnalysis["stance"]; score: number; count: number } | null;
   inUniverse: boolean; // percentiles exist only for tracked stocks
   assumptions: string;
+  events: StockEvents; // full event list, coverage, risk tags and links (outside the book)
+  eventsVersion: string;
 };
 
 /** Full analysis for one ticker, including ones outside the tracked universe. */
@@ -219,10 +234,12 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
   const cfg = marketForSymbol(h.symbol);
   const b = benchmarkFor(cfg, h.symbol);
   const def = sectorOf(cfg, h.symbol);
-  const [benchFetched, snapshot, etf] = await Promise.all([
+  const stockName = cfg.names?.[h.symbol] ?? h.name;
+  const [benchFetched, snapshot, etf, events] = await Promise.all([
     fetchHistory(b.symbol, "2y").catch(() => undefined),
     getSnapshot(cfg.id),
     def ? fetchHistory(def.etf, "2y").catch(() => undefined) : Promise.resolve(undefined),
+    getEventsSafe(cfg.id, [{ symbol: h.symbol, name: stockName, bars: confirmedBars(h).length }]).then((r) => r[h.symbol]),
   ]);
   const bench = benchFetched ?? (await fetchHistory(cfg.benchmark, "2y").catch(() => undefined));
   const benchLabel = benchFetched ? b.label : cfg.benchmarkLabel;
@@ -235,10 +252,11 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
     h,
     bench,
     sec ? { id: sec.id, name: sec.name, score: sec.score, stance: sec.stance, etf: sec.etf, history: etf } : null,
-    { benchLabel, name: cfg.names?.[h.symbol], stage: index?.stage ?? null, stageLabel: index?.label },
+    { benchLabel, name: cfg.names?.[h.symbol], stage: index?.stage ?? null, stageLabel: index?.label, events },
   );
   const tracked = snapshot.stocks.find((s) => s.symbol === h.symbol);
-  const analysis = tracked ? { ...base, rsPct: tracked.rsPct, rsN: tracked.rsN } : base;
+  const atrPopulation = snapshot.stocks.flatMap((s) => (s.atrPct != null ? [s.atrPct] : []));
+  const analysis = withVolEventWarning(tracked ? { ...base, rsPct: tracked.rsPct, rsN: tracked.rsN } : base, atrPopulation);
 
   const cb = confirmedBars(h);
   const closes = cb.map((x) => x.c);
@@ -274,5 +292,7 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
       : null,
     inUniverse: !!tracked,
     assumptions: snapshot.assumptions,
+    events,
+    eventsVersion: EVENTS_ASSUMPTIONS_VERSION,
   };
 }
