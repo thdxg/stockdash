@@ -1,32 +1,29 @@
 import { Suspense } from "react";
-import Link from "next/link";
-import { ArrowLeft, CheckCircle2, XCircle } from "lucide-react";
+import { CheckCircle2, XCircle } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getStockDetail } from "@/lib/snapshot";
 import { SCORE_MAX, type ScoreParts } from "@/lib/analysis";
 import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
+import { DecisionCard } from "@/components/analysis/decision-card";
+import { RsTable } from "@/components/analysis/rs-table";
 import { isKrxCode, primaryLabel, priceDigits, secondaryLabel } from "@/lib/markets";
 import { Delta } from "@/components/dashboard/delta";
 import { PriceChart } from "@/components/dashboard/price-chart";
-import { ScoreMeter, SignalBadge } from "@/components/dashboard/signal-badge";
+import { AssumptionTag, DecisionBadge, PositionBadge, ProvisionalTag, ScoreMeter } from "@/components/dashboard/signal-badge";
 
 const PART_LABEL: Record<keyof ScoreParts, string> = {
-  trend: "추세 (이동평균)",
-  momentum: "벤치마크 대비 모멘텀 (3개월)",
-  rsi: "RSI 건전성",
-  macd: "MACD",
-  highs: "52주 신고가 근접",
-  volume: "거래량 확인",
+  structure: "가격 구조 (A~F 위치 + 60·200일선 기울기)",
+  relative: "상대강도 (60·20거래일 초과수익)",
+  momentum: "MACD 히스토그램 부호 (1회만 반영)",
+  participation: "거래량 동반 저항 돌파 / 지지 이탈",
+  sector: "업종 점수",
 };
 
 export default function StockPage({ params }: PageProps<"/stock/[symbol]">) {
   return (
     <div className="space-y-6">
-      <Link href="/" className="hidden items-center gap-1 text-sm text-muted-foreground hover:text-foreground md:inline-flex">
-        <ArrowLeft className="size-4" /> 대시보드
-      </Link>
       <Suspense
         fallback={
           <div className="space-y-4">
@@ -59,24 +56,44 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
 
   const a = detail.analysis;
   const d = priceDigits(detail.currency);
+  const price = (x: number | null) => (x != null ? fmtPrice(x, d) : "—");
+  const slope = (x: number | null) => (x == null ? "" : ` (5일 ${fmtPct(x, 2)})`);
   const stats: [string, React.ReactNode][] = [
     ["1일", <Delta key="1d" value={a.change1d} />],
-    ["1주", <Delta key="1w" value={a.change1w} />],
-    ["1개월", <Delta key="1m" value={a.change1m} />],
-    ["3개월", <Delta key="3m" value={a.change3m} />],
-    ["6개월", <Delta key="6m" value={a.change6m} />],
+    ["5거래일", <Delta key="1w" value={a.change1w} />],
+    ["20거래일", <Delta key="1m" value={a.change1m} />],
+    ["60거래일", <Delta key="3m" value={a.change3m} />],
+    ["120거래일", <Delta key="6m" value={a.change6m} />],
     ["연초 대비", <Delta key="ytd" value={a.changeYtd} />],
-    [`${detail.benchmarkLabel} 대비 (3개월)`, <Delta key="rs" value={a.rs3m} />],
-    ["RSI (14)", fmtNum(a.rsi, 0)],
-    ["MACD 히스토그램", `${fmtNum(a.macdHist, 2)} ${a.macdRising ? "(상승 중)" : "(하락 중)"}`],
-    ["20일 이동평균", a.sma20 != null ? fmtPrice(a.sma20, d) : "—"],
-    ["50일 이동평균", a.sma50 != null ? fmtPrice(a.sma50, d) : "—"],
-    ["200일 이동평균", a.sma200 != null ? fmtPrice(a.sma200, d) : "—"],
-    ["52주 범위", `${fmtPrice(a.low52, d)} – ${fmtPrice(a.high52, d)}`],
-    ["52주 고점 대비", fmtPct(a.fromHigh)],
+    ["20일선", `${price(a.sma20)}${slope(a.slope20)}`],
+    ["60일선", `${price(a.sma60)}${slope(a.slope60)}`],
+    ["200일선", `${price(a.sma200)}${slope(a.slope200)}`],
+    ["20일선 이격률", fmtPct(a.dist20)],
+    ["52주 종가 범위", `${price(a.low52)} – ${price(a.high52)}`],
+    ["52주 종가 고점 대비", fmtPct(a.fromHigh)],
+    ["52주 종가 신고가", a.isNewHigh == null ? "판정 불가" : a.isNewHigh ? "예" : "아니오"],
+    ["RSI (14, 일봉)", fmtNum(a.rsi, 0)],
+    ["MACD 히스토그램 (12·26·9)", `${fmtNum(a.macdHist, 2)} ${a.macdRising ? "(증가)" : "(감소)"}`],
+    ["ATR (14, Wilder)", a.atr14 != null ? `${price(a.atr14)} (${fmtPct(a.atrPct, 1, false)})` : "—"],
     ["변동성 (20일, 연환산)", fmtPct(a.vol20, 0, false)],
-    ["20일 평균 대비 거래량", a.volumeRatio != null ? `${a.volumeRatio.toFixed(2)}×` : "—"],
+    [
+      "상대거래량 (평균 / 중앙값)",
+      a.volumeRatio != null ? `${a.volumeRatio.toFixed(2)}× / ${a.volumeRatioMedian?.toFixed(2) ?? "—"}×` : "—",
+    ],
+    [
+      "20일 거래대금 중앙값",
+      a.tradingValue20 != null
+        ? detail.currency === "KRW"
+          ? `${Math.round(a.tradingValue20 / 1e8).toLocaleString("ko-KR")}억 원`
+          : `$${(a.tradingValue20 / 1e6).toFixed(0)}M`
+        : "—",
+    ],
   ];
+  const lastClose = new Date(a.closeTime * 1000).toLocaleDateString("ko-KR", {
+    month: "long",
+    day: "numeric",
+    timeZone: detail.currency === "KRW" ? "Asia/Seoul" : "America/New_York",
+  });
 
   return (
     <div className="space-y-6">
@@ -84,7 +101,8 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
         <div>
           <div className="flex items-center gap-3">
             <h1 className={isKrxCode(a.symbol) ? "text-3xl font-semibold" : "font-mono text-3xl font-semibold"}>{primaryLabel(a)}</h1>
-            <SignalBadge signal={a.signal} className="text-sm" />
+            <PositionBadge position={a.position} className="text-sm" />
+            <DecisionBadge decision={a.decision.decision} marketOverride={a.decision.marketOverride} className="text-sm" />
           </div>
           <p className="text-muted-foreground">
             {secondaryLabel(a)} · {detail.exchange}
@@ -92,10 +110,14 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
           </p>
         </div>
         <div className="text-right">
-          <div className="text-3xl font-semibold tabular-nums">
+          <div className="flex items-center justify-end gap-2 text-3xl font-semibold tabular-nums">
+            {a.provisional && <ProvisionalTag className="text-xs" />}
             {fmtPrice(a.price, d)} <span className="text-base text-muted-foreground">{detail.currency}</span>
           </div>
           <Delta value={a.change1d} digits={2} />
+          <div className="text-xs text-muted-foreground">
+            판정 기준: {lastClose} 확정 종가 {fmtPrice(a.close, d)}
+          </div>
         </div>
       </div>
 
@@ -103,27 +125,44 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle>주가 및 추세</CardTitle>
-            <CardDescription>일별 종가와 50일·200일 이동평균선입니다.</CardDescription>
+            <CardDescription>
+              일봉과 20·60·200일 이동평균선(확정 종가 기준){a.provisional ? ". 마지막 봉은 장중 잠정입니다" : ""}.
+            </CardDescription>
           </CardHeader>
           <CardContent>
-            <PriceChart data={detail.chart} />
+            <PriceChart data={detail.chart} currency={detail.currency} />
           </CardContent>
         </Card>
+        <DecisionCard detail={detail} />
+      </div>
 
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle>상대강도 (RS)</CardTitle>
+            <CardDescription>5·20·60·120·252거래일, 확정 종가 기준</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <RsTable a={a} inUniverse={detail.inUniverse} />
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center justify-between">
-              추세 점수 <ScoreMeter score={a.score} />
+              <span className="flex items-center gap-2">
+                참고 점수 <AssumptionTag version={detail.assumptions} />
+              </span>
+              <ScoreMeter score={a.score} />
             </CardTitle>
             <CardDescription>
-              기술적 점수 {a.technicalScore}/100
-              {a.sectorName ? ` — ${a.sectorName} 섹터 점수와 85:15 비율로 합산` : " (추적 중인 섹터에 속하지 않음)"}
+              판정(매수 검토/관망/배제)이 우선이며 점수는 보조입니다. 같은 가격에서 나온 지표는 독립 증거가 아니므로 RSI는 점수에서
+              빼고 MACD는 한 번만 반영합니다. 업종 제외 점수 {a.technicalScore}/100.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-sm">
             {(Object.keys(SCORE_MAX) as (keyof ScoreParts)[]).map((k) => (
               <div key={k} className="space-y-1">
-                <div className="flex justify-between">
+                <div className="flex justify-between gap-2">
                   <span>{PART_LABEL[k]}</span>
                   <span className="tabular-nums text-muted-foreground">
                     {Math.round(a.parts[k])}/{SCORE_MAX[k]}
@@ -139,7 +178,7 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
       <div className="grid gap-4 lg:grid-cols-3">
         <Card>
           <CardHeader>
-            <CardTitle>긍정 요인</CardTitle>
+            <CardTitle>긍정적 사실</CardTitle>
           </CardHeader>
           <CardContent>
             <ul className="space-y-2 text-sm">
@@ -150,14 +189,14 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
                   </li>
                 ))
               ) : (
-                <li className="text-muted-foreground">현재 긍정적인 신호가 없습니다.</li>
+                <li className="text-muted-foreground">해당 사항 없음</li>
               )}
             </ul>
           </CardContent>
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>주의할 리스크</CardTitle>
+            <CardTitle>주의할 사실</CardTitle>
           </CardHeader>
           <CardContent>
             <ul className="space-y-2 text-sm">
@@ -168,14 +207,34 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
                   </li>
                 ))
               ) : (
-                <li className="text-muted-foreground">현재 기술적 경고 신호가 없습니다.</li>
+                <li className="text-muted-foreground">해당 사항 없음</li>
               )}
             </ul>
+            {a.pullback && (
+              <div className="mt-4 space-y-1 border-t pt-3">
+                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  눌림목 조건 (제21장) <AssumptionTag />
+                </div>
+                <ul className="space-y-1 text-xs">
+                  {a.pullback.checks.map((c) => (
+                    <li key={c.label} className="flex gap-1.5">
+                      {c.ok ? (
+                        <CheckCircle2 className="mt-px size-3.5 shrink-0 text-up" aria-label="충족" />
+                      ) : (
+                        <XCircle className="mt-px size-3.5 shrink-0 text-muted-foreground" aria-label="미충족" />
+                      )}
+                      {c.label}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </CardContent>
         </Card>
         <Card>
           <CardHeader>
             <CardTitle>주요 지표</CardTitle>
+            <CardDescription>확정 일봉 기준 (1일 변화만 현재가 반영)</CardDescription>
           </CardHeader>
           <CardContent>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">

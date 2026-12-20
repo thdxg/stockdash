@@ -6,34 +6,38 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SectorAnalysis } from "@/lib/analysis";
-import { fmtPct } from "@/lib/format";
+import { fmtPp } from "@/lib/format";
+
 import { Delta } from "./delta";
 import { SectorChart } from "./sector-chart";
-import { ScoreMeter, StanceBadge } from "./signal-badge";
+import { AssumptionTag, PositionBadge, ScoreMeter, StanceBadge } from "./signal-badge";
 
 export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis[]; benchLabel: string }) {
-  const [win, setWin] = useState<"1m" | "3m">("3m");
+  const [win, setWin] = useState<"20" | "60">("60");
   const [view, setView] = useState<"chart" | "table">("chart");
   const rows = sectors.map((s) => ({
     name: s.name,
     etf: s.etf,
     score: s.score,
-    rs: (win === "1m" ? s.rs1m : s.rs3m) ?? 0,
+    rs: s.rs[win === "20" ? 20 : 60].excess ?? 0,
   }));
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>섹터 순환</CardTitle>
+        <CardTitle className="flex items-center gap-2">
+          업종 상대강도 <AssumptionTag />
+        </CardTitle>
         <CardDescription>
-          자금이 어디로 흐르는지 보여줍니다: 각 섹터 ETF의 {benchLabel} 대비 수익률(상대 강도)과, 모멘텀·추세·시장 폭·RSI를
-          종합한 점수로 섹터 순위를 매깁니다 (표 참고).
+          각 업종 ETF의 {benchLabel} 대비 초과수익(%p = (R_업종 − R_기준) × 100, 확정 종가 기준)입니다. 업종 순위 점수는 상대강도(20·60일),
+          ETF 위치 유형, 편입 종목 참여도(B20·B60), 60일선 기울기를 합친 가정값이며, 업종 강세는 매수 이유가 아니라 다음 단계로
+          넘어갈 이유입니다.
         </CardDescription>
         <div className="flex flex-wrap gap-2 pt-2">
-          <Tabs value={win} onValueChange={(v) => setWin(v as "1m" | "3m")}>
+          <Tabs value={win} onValueChange={(v) => setWin(v as "20" | "60")}>
             <TabsList>
-              <TabsTrigger value="1m">1개월</TabsTrigger>
-              <TabsTrigger value="3m">3개월</TabsTrigger>
+              <TabsTrigger value="20">20거래일</TabsTrigger>
+              <TabsTrigger value="60">60거래일</TabsTrigger>
             </TabsList>
           </Tabs>
           <Tabs value={view} onValueChange={(v) => setView(v as "chart" | "table")}>
@@ -46,20 +50,22 @@ export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis
       </CardHeader>
       <CardContent>
         {view === "chart" ? (
-          <SectorChart rows={rows} window={win.toUpperCase()} benchLabel={benchLabel} />
+          <SectorChart rows={rows} window={`${win}거래일`} benchLabel={benchLabel} />
         ) : (
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-8">#</TableHead>
-                <TableHead>섹터</TableHead>
-                <TableHead>투자의견</TableHead>
-                <TableHead>점수</TableHead>
+                <TableHead>업종</TableHead>
+                <TableHead>위치</TableHead>
+                <TableHead>순위 구분</TableHead>
+                <TableHead title="가정값·미검증">점수*</TableHead>
                 <TableHead className="text-right">1일</TableHead>
-                <TableHead className="text-right">1개월</TableHead>
-                <TableHead className="text-right">3개월</TableHead>
-                <TableHead className="text-right">{benchLabel} 대비 3개월</TableHead>
-                <TableHead className="text-right">시장 폭</TableHead>
+                <TableHead className="text-right">20일</TableHead>
+                <TableHead className="text-right">60일</TableHead>
+                <TableHead className="text-right">초과수익 20일</TableHead>
+                <TableHead className="text-right">초과수익 60일</TableHead>
+                <TableHead className="text-right" title="편입 종목 중 종가 ≥ 20·60·200일선 비율">B20 / B60 / B200</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -82,6 +88,9 @@ export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis
                     </Tooltip>
                   </TableCell>
                   <TableCell>
+                    <PositionBadge position={s.position} />
+                  </TableCell>
+                  <TableCell>
                     <StanceBadge stance={s.stance} />
                   </TableCell>
                   <TableCell>
@@ -90,8 +99,14 @@ export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis
                   <TableCell className="text-right"><Delta value={s.change1d} /></TableCell>
                   <TableCell className="text-right"><Delta value={s.change1m} /></TableCell>
                   <TableCell className="text-right"><Delta value={s.change3m} /></TableCell>
-                  <TableCell className="text-right"><Delta value={s.rs3m} /></TableCell>
-                  <TableCell className="text-right tabular-nums">{fmtPct(s.breadth, 0, false)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtPp(s.rs[20].excess)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtPp(s.rs[60].excess)}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {[s.breadth.b20, s.breadth.b60, s.breadth.b200]
+                      .map((b) => (b.value == null ? "—" : `${Math.round(b.value * 100)}%`))
+                      .join(" / ")}
+                    <span className="ml-1 text-xs text-muted-foreground">N={s.breadth.universe}</span>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

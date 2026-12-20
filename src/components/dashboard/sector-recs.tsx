@@ -1,11 +1,11 @@
 import { isKrxCode, primaryLabel } from "@/lib/markets";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { SIGNAL_KO, type SectorAnalysis, type StockAnalysis } from "@/lib/analysis";
+import type { SectorAnalysis, StockAnalysis } from "@/lib/analysis";
 import { Delta } from "./delta";
-import { ScoreMeter, StanceBadge } from "./signal-badge";
+import { AssumptionTag, DecisionBadge, PositionBadge, ScoreMeter, StanceBadge } from "./signal-badge";
 
-/** The recommended fields: top-ranked sectors with their best stocks. */
+/** Top-ranked sectors (가정값 score) with their members, decision first. */
 export function SectorRecs({ sectors, stocks }: { sectors: SectorAnalysis[]; stocks: StockAnalysis[] }) {
   const top = sectors.slice(0, 3);
   return (
@@ -16,16 +16,21 @@ export function SectorRecs({ sectors, stocks }: { sectors: SectorAnalysis[]; sto
           <Card key={s.id}>
             <CardHeader>
               <CardDescription className="flex items-center justify-between">
-                <span>섹터 {s.rank}위 · {s.etf}</span>
+                <span>업종 {s.rank}위 · {s.etf}</span>
                 <StanceBadge stance={s.stance} />
               </CardDescription>
-              <CardTitle className="text-lg">{s.name}</CardTitle>
+              <CardTitle className="flex items-center gap-2 text-lg">
+                {s.name} <PositionBadge position={s.position} />
+              </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <div className="flex items-center justify-between">
-                <ScoreMeter score={s.score} />
+                <span className="flex items-center gap-1">
+                  <ScoreMeter score={s.score} />
+                  <AssumptionTag />
+                </span>
                 <span className="text-xs text-muted-foreground">
-                  3개월 <Delta value={s.change3m} className="text-xs" />
+                  60일 <Delta value={s.change3m} className="text-xs" />
                 </span>
               </div>
               <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">
@@ -34,7 +39,7 @@ export function SectorRecs({ sectors, stocks }: { sectors: SectorAnalysis[]; sto
                 ))}
               </ul>
               <div className="space-y-1 border-t pt-3">
-                <div className="text-xs font-medium text-muted-foreground">섹터 내 추천 종목</div>
+                <div className="text-xs font-medium text-muted-foreground">업종 내 종목 (판정 순)</div>
                 {best.map((b) => (
                   <Link
                     key={b.symbol}
@@ -43,7 +48,7 @@ export function SectorRecs({ sectors, stocks }: { sectors: SectorAnalysis[]; sto
                   >
                     <span>
                       <span className={isKrxCode(b.symbol) ? "font-medium" : "font-mono font-medium"}>{primaryLabel(b)}</span>{" "}
-                      <span className="text-xs text-muted-foreground">{SIGNAL_KO[b.signal]}</span>
+                      <DecisionBadge decision={b.decision.decision} marketOverride={b.decision.marketOverride} />
                     </span>
                     <ScoreMeter score={b.score} />
                   </Link>

@@ -25,7 +25,7 @@ export function emaSeries(values: number[], period: number): number[] {
   return out;
 }
 
-/** Wilder's RSI. */
+/** Wilder's RSI. Returns null when there were no price changes at all. */
 export function rsi(values: number[], period = 14): number | null {
   if (values.length <= period) return null;
   let gain = 0;
@@ -42,6 +42,9 @@ export function rsi(values: number[], period = 14): number | null {
     gain = (gain * (period - 1) + Math.max(d, 0)) / period;
     loss = (loss * (period - 1) + Math.max(-d, 0)) / period;
   }
+  // A flat stretch (e.g. a trading halt) has no gains and no losses: RSI is
+  // undefined there, not 100. Report it as missing instead of "overbought".
+  if (gain === 0 && loss === 0) return null;
   if (loss === 0) return 100;
   return 100 - 100 / (1 + gain / loss);
 }
@@ -78,4 +81,46 @@ export function volatility(values: number[], days = 20): number | null {
   const mean = rets.reduce((a, b) => a + b, 0) / rets.length;
   const variance = rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length - 1);
   return Math.sqrt(variance) * Math.sqrt(252);
+}
+
+/**
+ * Slope of the `period`-day SMA: its change over the last `lookback` sessions,
+ * as a fraction (e.g. 0.01 = the average rose 1% in `lookback` days).
+ */
+export function smaSlope(values: number[], period: number, lookback = 5): number | null {
+  if (values.length < period + lookback) return null;
+  const now = sma(values, period);
+  const before = sma(values.slice(0, values.length - lookback), period);
+  return now != null && before ? now / before - 1 : null;
+}
+
+export function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const s = [...values].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+export function mean(values: number[]): number | null {
+  return values.length ? values.reduce((a, b) => a + b, 0) / values.length : null;
+}
+
+type HLC = { h: number; l: number; c: number };
+
+/**
+ * Wilder's Average True Range. True range includes overnight gaps:
+ * max(high − low, |high − prev close|, |low − prev close|).
+ */
+export function atr(bars: HLC[], period = 14): number | null {
+  if (bars.length <= period) return null;
+  const tr = (i: number) => {
+    const b = bars[i];
+    const pc = bars[i - 1].c;
+    return Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc));
+  };
+  let value = 0;
+  for (let i = 1; i <= period; i++) value += tr(i);
+  value /= period;
+  for (let i = period + 1; i < bars.length; i++) value = (value * (period - 1) + tr(i)) / period;
+  return value;
 }

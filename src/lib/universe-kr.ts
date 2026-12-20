@@ -2,6 +2,7 @@
 // Yahoo Finance's chart API for at least 200 daily closes over the last year.
 // Note: Yahoo does not serve VKOSPI, and ^KS200 has no daily history there,
 // so the KOSPI 200 tile uses the KODEX 200 ETF and no volatility index is set.
+// ^KQ11 (코스닥 지수) has 2y of daily history and is the benchmark for .KQ stocks.
 
 import type { MarketConfig, MarketTicker, Sector } from "./universe";
 
@@ -83,7 +84,7 @@ const KR_SECTORS: Sector[] = [
 const KR_TICKERS: MarketTicker[] = [
   { symbol: "^KS11", label: "코스피", kind: "index" },
   { symbol: "^KQ11", label: "코스닥", kind: "index" },
-  { symbol: "069500.KS", label: "코스피 200 (KODEX 200)", kind: "index" },
+  { symbol: "069500.KS", label: "코스피200 (KODEX 200 ETF)", kind: "index" },
   { symbol: "KRW=X", label: "원/달러 환율", kind: "fx" },
   { symbol: "^GSPC", label: "S&P 500", kind: "index" },
   { symbol: "^IXIC", label: "나스닥", kind: "index" },
@@ -208,7 +209,10 @@ export const KR: MarketConfig = {
   label: "한국",
   currency: "KRW",
   benchmark: "069500.KS",
-  benchmarkLabel: "KOSPI 200",
+  // 코스피200 ≠ 코스피: the benchmark is the KOSPI 200 index, tracked here via the KODEX 200 ETF.
+  benchmarkLabel: "코스피200 (KODEX 200 ETF)",
+  // KOSDAQ stocks are compared with the KOSDAQ composite index, not with KOSPI 200.
+  subBenchmarks: [{ suffix: ".KQ", symbol: "^KQ11", label: "코스닥 지수" }],
   tickers: KR_TICKERS,
   sectors: KR_SECTORS,
   names: KR_NAMES,

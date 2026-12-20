@@ -1,19 +1,25 @@
 import { cacheLife, cacheTag } from "next/cache";
 import {
+  ASSUMPTIONS_VERSION,
   analyzeSector,
   analyzeStock,
+  assessIndex,
   assessRegime,
+  assignRsPercentiles,
   assignStances,
+  computeBreadth,
   computeMetrics,
-  toSignal,
+  windowReturn,
+  type Decision,
+  type IndexState,
   type Regime,
   type SectorAnalysis,
   type StockAnalysis,
 } from "./analysis";
-import { fetchHistory, fetchMany, type History } from "./market-data";
-import { smaSeries } from "./indicators";
-import { MARKETS, marketForSymbol, sectorOf } from "./markets";
-import type { MarketId, MarketTicker } from "./universe";
+import { confirmedBars, fetchHistory, fetchMany, type History } from "./market-data";
+import { smaSeries, volatility } from "./indicators";
+import { MARKETS, benchmarkFor, marketForSymbol, sectorOf } from "./markets";
+import type { MarketConfig, MarketId, MarketTicker } from "./universe";
 
 export type MarketTile = MarketTicker & {
   price: number;
@@ -29,17 +35,29 @@ export type Snapshot = {
   currency: string;
   asOf: number; // market time of the latest bar (unix seconds)
   generatedAt: number; // when this analysis ran (ms)
+  provisional: boolean; // some last bars were intraday (장중 잠정) when this ran
+  assumptions: string; // version tag of the 가정값 used
   market: MarketTile[];
   regime: Regime;
   sectors: SectorAnalysis[];
-  stocks: StockAnalysis[];
+  stocks: StockAnalysis[]; // sorted: 매수 검토 → 관망 → 배제, then by score
   errors: string[];
 };
 
+const DECISION_ORDER: Record<Decision, number> = { review: 0, wait: 1, exclude: 2 };
+
+function indexStates(cfg: MarketConfig, results: Map<string, History>): IndexState[] {
+  const list = [{ symbol: cfg.benchmark, label: cfg.benchmarkLabel }, ...(cfg.subBenchmarks ?? [])];
+  return list.flatMap((b) => {
+    const h = results.get(b.symbol);
+    return h ? [assessIndex(h, b.label)] : [];
+  });
+}
+
 /**
- * Pulls a year of daily history for the whole universe and runs the analysis.
- * Cached for an hour (Next.js `hours` profile), so the trend analysis is
- * refreshed throughout each trading day; the Refresh button forces a rerun.
+ * Pulls two years of daily history for the whole universe (SMA200 slope and
+ * 252-day RS need more than one year) and runs the analysis. Cached for an
+ * hour (Next.js `hours` profile); the Refresh button forces a rerun.
  */
 export async function getSnapshot(marketId: MarketId): Promise<Snapshot> {
   "use cache";
@@ -47,11 +65,11 @@ export async function getSnapshot(marketId: MarketId): Promise<Snapshot> {
   cacheTag("market", `market:${marketId}`);
 
   const cfg = MARKETS[marketId];
-  const benchLabel = cfg.benchmarkLabel;
   const name = (sym: string) => cfg.names?.[sym];
   const symbols = Array.from(
     new Set([
       cfg.benchmark,
+      ...(cfg.subBenchmarks ?? []).map((b) => b.symbol),
       ...(cfg.volatility ? [cfg.volatility] : []),
       ...cfg.tickers.map((t) => t.symbol),
       ...cfg.sectors.flatMap((s) => [s.etf, ...s.stocks]),
@@ -59,31 +77,69 @@ export async function getSnapshot(marketId: MarketId): Promise<Snapshot> {
   );
   const { results, errors } = await fetchMany(symbols);
   const bench = results.get(cfg.benchmark);
+  const benchOf = (sym: string) => {
+    const b = benchmarkFor(cfg, sym);
+    return { history: results.get(b.symbol) ?? bench, label: results.has(b.symbol) ? b.label : cfg.benchmarkLabel, symbol: b.symbol };
+  };
 
-  // Sectors first (stock scores are tilted by their sector's score).
+  // 1) Market: index structure per (sub-)market, breadth over the tracked stocks.
+  const indexes = indexStates(cfg, results);
+  const stageOf = (sym: string) => {
+    const b = benchOf(sym);
+    const st = indexes.find((i) => i.symbol === b.symbol) ?? indexes[0];
+    return st ? { stage: st.stage, stageLabel: st.label } : { stage: null, stageLabel: b.label };
+  };
+  const stockSymbols = Array.from(new Set(cfg.sectors.flatMap((s) => s.stocks)));
+  const stockHistories = stockSymbols.map((s) => results.get(s)).filter((h): h is History => !!h);
+  const breadth = computeBreadth(stockHistories);
+  const volH = cfg.volatility ? results.get(cfg.volatility) : undefined;
+  const volLabel = cfg.tickers.find((t) => t.symbol === cfg.volatility)?.label ?? "VIX";
+  const realized = bench ? volatility(confirmedBars(bench).map((b) => b.c)) : null;
+  const regime = assessRegime(
+    indexes,
+    breadth,
+    volH
+      ? { value: volH.price, label: volLabel }
+      : realized != null
+        ? { realized, label: cfg.benchmarkLabel }
+        : undefined,
+  );
+
+  // 2) Sectors (stock scores include a sector part).
   const rawSectors = cfg.sectors.flatMap((def) => {
     const etf = results.get(def.etf);
     if (!etf) return [];
     const members = def.stocks.map((s) => results.get(s)).filter((h): h is History => !!h);
-    const metrics = members.map((h) => computeMetrics(h, bench));
-    const techScores = members.map((h) => analyzeStock(h, bench, null, { benchLabel }).technicalScore);
-    return [analyzeSector(def, etf, bench, metrics, techScores, benchLabel)];
+    const techScores = members.map(
+      (h) => analyzeStock(h, benchOf(h.symbol).history, null, { benchLabel: benchOf(h.symbol).label, stage: null }).technicalScore,
+    );
+    return [analyzeSector(def, etf, bench, members, techScores, cfg.benchmarkLabel)];
   });
   const sectors = assignStances(rawSectors);
 
-  const scored = cfg.sectors.flatMap((def) => {
+  // 3) Stocks: metrics, score, decision (market stage first).
+  const analyzed = cfg.sectors.flatMap((def) => {
     const sec = sectors.find((s) => s.id === def.id);
     return def.stocks.flatMap((sym) => {
       const h = results.get(sym);
       if (!h) return [];
+      const b = benchOf(sym);
       return [
-        analyzeStock(h, bench, sec ? { id: sec.id, name: sec.name, score: sec.score } : null, {
-          benchLabel,
-          name: name(sym),
-        }),
+        analyzeStock(
+          h,
+          b.history,
+          sec
+            ? { id: sec.id, name: sec.name, score: sec.score, stance: sec.stance, etf: sec.etf, history: results.get(sec.etf) }
+            : null,
+          { benchLabel: b.label, name: name(sym), ...stageOf(sym) },
+        ),
       ];
     });
-  }).sort((a, b) => b.score - a.score);
+  });
+  const stocks = assignRsPercentiles(analyzed, (s, w) => {
+    const h = results.get(s.symbol);
+    return h ? windowReturn(h, w) : null;
+  }).sort((a, b) => DECISION_ORDER[a.decision.decision] - DECISION_ORDER[b.decision.decision] || b.score - a.score);
 
   const market: MarketTile[] = cfg.tickers.flatMap((t) => {
     const h = results.get(t.symbol);
@@ -92,29 +148,17 @@ export async function getSnapshot(marketId: MarketId): Promise<Snapshot> {
     return [{ ...t, price: h.price, change1d: m.change1d, change1m: m.change1m, spark: h.bars.slice(-30).map((b) => b.c) }];
   });
 
-  const withSma = scored.filter((s) => s.sma50 != null);
-  const breadth = withSma.length
-    ? withSma.filter((s) => s.price > (s.sma50 as number)).length / withSma.length
-    : null;
-  const volH = cfg.volatility ? results.get(cfg.volatility) : undefined;
-  const volLabel = cfg.tickers.find((t) => t.symbol === cfg.volatility)?.label ?? "VIX";
-  const regime = assessRegime(
-    bench ? computeMetrics(bench) : undefined,
-    volH ? { value: volH.price, label: volLabel } : undefined,
-    breadth,
-    benchLabel,
-  );
-  const stocks = scored.map((s) => ({ ...s, signal: toSignal(s.score, regime.label) }));
-
   const asOf = Math.max(0, ...Array.from(results.values()).map((h) => h.marketTime));
 
   return {
     marketId,
     marketLabel: cfg.label,
-    benchmarkLabel: benchLabel,
+    benchmarkLabel: cfg.benchmarkLabel,
     currency: cfg.currency,
     asOf,
     generatedAt: Date.now(),
+    provisional: stockHistories.some((h) => h.provisional),
+    assumptions: ASSUMPTIONS_VERSION,
     market,
     regime,
     sectors,
@@ -123,12 +167,22 @@ export async function getSnapshot(marketId: MarketId): Promise<Snapshot> {
   };
 }
 
+/**
+ * One daily candle for the stock chart. `sma*` are computed on confirmed
+ * closes; on a provisional (장중 잠정) bar they are null, since an intraday
+ * average is not the confirmed one (ch21).
+ */
 export type ChartPoint = {
   t: number;
-  close: number;
-  volume: number;
-  sma50: number | null;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number;
+  sma20: number | null;
+  sma60: number | null;
   sma200: number | null;
+  provisional?: boolean;
 };
 
 export type StockDetail = {
@@ -137,6 +191,10 @@ export type StockDetail = {
   exchange: string;
   currency: string;
   chart: ChartPoint[];
+  index: IndexState | null; // the market index this stock's stage comes from
+  sector: { name: string; etf: string; rank: number; stance: SectorAnalysis["stance"]; score: number; count: number } | null;
+  inUniverse: boolean; // percentiles exist only for tracked stocks
+  assumptions: string;
 };
 
 /** Full analysis for one ticker, including ones outside the tracked universe. */
@@ -152,29 +210,62 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
     return null;
   }
   const cfg = marketForSymbol(h.symbol);
-  const [bench, snapshot] = await Promise.all([
-    fetchHistory(cfg.benchmark, "2y").catch(() => undefined),
-    getSnapshot(cfg.id),
-  ]);
+  const b = benchmarkFor(cfg, h.symbol);
   const def = sectorOf(cfg, h.symbol);
+  const [benchFetched, snapshot, etf] = await Promise.all([
+    fetchHistory(b.symbol, "2y").catch(() => undefined),
+    getSnapshot(cfg.id),
+    def ? fetchHistory(def.etf, "2y").catch(() => undefined) : Promise.resolve(undefined),
+  ]);
+  const bench = benchFetched ?? (await fetchHistory(cfg.benchmark, "2y").catch(() => undefined));
+  const benchLabel = benchFetched ? b.label : cfg.benchmarkLabel;
   const sec = def ? snapshot.sectors.find((s) => s.id === def.id) : undefined;
-  const base = analyzeStock(h, bench, sec ? { id: sec.id, name: sec.name, score: sec.score } : null, {
-    benchLabel: cfg.benchmarkLabel,
-    name: cfg.names?.[h.symbol],
-  });
-  const analysis = { ...base, signal: toSignal(base.score, snapshot.regime.label) };
+  const index =
+    snapshot.regime.indexes.find((i) => i.symbol === (benchFetched ? b.symbol : cfg.benchmark)) ??
+    snapshot.regime.indexes[0] ??
+    null;
+  const base = analyzeStock(
+    h,
+    bench,
+    sec ? { id: sec.id, name: sec.name, score: sec.score, stance: sec.stance, etf: sec.etf, history: etf } : null,
+    { benchLabel, name: cfg.names?.[h.symbol], stage: index?.stage ?? null, stageLabel: index?.label },
+  );
+  const tracked = snapshot.stocks.find((s) => s.symbol === h.symbol);
+  const analysis = tracked ? { ...base, rsPct: tracked.rsPct, rsN: tracked.rsN } : base;
 
-  const closes = h.bars.map((b) => b.c);
-  const s50 = smaSeries(closes, 50);
+  const cb = confirmedBars(h);
+  const closes = cb.map((x) => x.c);
+  const s20 = smaSeries(closes, 20);
+  const s60 = smaSeries(closes, 60);
   const s200 = smaSeries(closes, 200);
-  const chart = h.bars.map((b, i) => ({ t: b.t, close: b.c, volume: b.v, sma50: s50[i], sma200: s200[i] }));
+  const chart: ChartPoint[] = h.bars.map((x, i) => {
+    const prov = h.provisional && i === h.bars.length - 1;
+    return {
+      t: x.t,
+      o: x.o,
+      h: x.h,
+      l: x.l,
+      c: x.c,
+      v: x.v,
+      sma20: prov ? null : s20[i] ?? null,
+      sma60: prov ? null : s60[i] ?? null,
+      sma200: prov ? null : s200[i] ?? null,
+      ...(prov ? { provisional: true } : {}),
+    };
+  });
 
-  // Show one year; the extra year only warms up the 200-day average.
+  // Show one year; the extra year warms up the 200-day average and its slope.
   return {
     analysis,
-    benchmarkLabel: cfg.benchmarkLabel,
+    benchmarkLabel: benchLabel,
     exchange: h.exchange,
     currency: h.currency,
     chart: chart.slice(-252),
+    index,
+    sector: sec
+      ? { name: sec.name, etf: sec.etf, rank: sec.rank, stance: sec.stance, score: sec.score, count: snapshot.sectors.length }
+      : null,
+    inUniverse: !!tracked,
+    assumptions: snapshot.assumptions,
   };
 }

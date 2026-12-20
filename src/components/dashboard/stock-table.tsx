@@ -4,7 +4,7 @@ import type { StockAnalysis } from "@/lib/analysis";
 import { isKrxCode, primaryLabel, priceDigits } from "@/lib/markets";
 import { fmtNum, fmtPrice } from "@/lib/format";
 import { Delta } from "./delta";
-import { ScoreMeter, SignalBadge } from "./signal-badge";
+import { DecisionBadge, PositionBadge, ProvisionalTag, ScoreMeter } from "./signal-badge";
 
 /** Compact list used by the movers tabs. `extra` adds one metric column. */
 export function StockTable({
@@ -23,9 +23,10 @@ export function StockTable({
           <TableHead className="text-right">현재가</TableHead>
           <TableHead className="text-right">1일</TableHead>
           {extra && <TableHead className="text-right">{extra.label}</TableHead>}
-          <TableHead className="hidden text-right sm:table-cell">RSI</TableHead>
-          <TableHead className="hidden sm:table-cell">점수</TableHead>
-          <TableHead>신호</TableHead>
+          <TableHead className="hidden sm:table-cell">위치</TableHead>
+          <TableHead className="hidden text-right md:table-cell">RSI(14)</TableHead>
+          <TableHead className="hidden sm:table-cell" title="참고 점수 (가정값·미검증)">점수*</TableHead>
+          <TableHead>판정</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -37,12 +38,18 @@ export function StockTable({
                 <span className="ml-2 hidden text-xs text-muted-foreground sm:inline">{s.sectorName}</span>
               </Link>
             </TableCell>
-            <TableCell className="text-right tabular-nums">{fmtPrice(s.price, priceDigits(s.currency))}</TableCell>
+            <TableCell className="text-right tabular-nums">
+              {s.provisional && <ProvisionalTag className="mr-1" />}
+              {fmtPrice(s.price, priceDigits(s.currency))}
+            </TableCell>
             <TableCell className="text-right"><Delta value={s.change1d} /></TableCell>
             {extra && <TableCell className="text-right tabular-nums">{extra.render(s)}</TableCell>}
-            <TableCell className="hidden text-right tabular-nums sm:table-cell">{fmtNum(s.rsi, 0)}</TableCell>
+            <TableCell className="hidden sm:table-cell"><PositionBadge position={s.position} /></TableCell>
+            <TableCell className="hidden text-right tabular-nums md:table-cell">{fmtNum(s.rsi, 0)}</TableCell>
             <TableCell className="hidden sm:table-cell"><ScoreMeter score={s.score} /></TableCell>
-            <TableCell><SignalBadge signal={s.signal} /></TableCell>
+            <TableCell>
+              <DecisionBadge decision={s.decision.decision} marketOverride={s.decision.marketOverride} />
+            </TableCell>
           </TableRow>
         ))}
       </TableBody>
