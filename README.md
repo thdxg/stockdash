@@ -15,6 +15,7 @@ individual stocks. Sidebar navigation on desktop, bottom tab bar on mobile.
 - **Setups**: gainers, losers, unusual volume, pullbacks in uptrends, near 52-week highs.
 - **Screener**: all tracked stocks, sortable and filterable.
 - **Stock page** (`/stock/AAPL`, or any ticker from the search box): price chart with 50/200-day averages, score breakdown, key stats.
+- **Futures, options and foreign flows** (`/derivatives`, Korea): KOSPI200 futures vs the cash index, foreign/institutional/individual net buying in KOSPI200 futures and the KOSPI cash market, program trading, advancers/decliners and the options/futures expiry calendar (see below).
 - **Research notes**: optional agent-written notes (see below).
 
 Colors follow the Korean market convention: red = up, blue = down.
@@ -49,6 +50,20 @@ These are mechanical trend signals, not financial advice.
 - The analysis is cached with `'use cache'` + `cacheLife('hours')`, so it reruns at most hourly. The **Refresh** button forces a rerun.
 - Edit the tracked universes in `src/lib/universe.ts` (US) and `src/lib/universe-kr.ts` (Korea). Korean stocks use Yahoo's KRX symbols (`005930.KS` for KOSPI, `.KQ` for KOSDAQ) with Korean display names.
 - Relative strength and the market regime use SPY (S&P 500) for the US and KODEX 200 (KOSPI 200) for Korea. Yahoo has no VKOSPI, so the Korean regime runs without a volatility input.
+
+## Futures, options and foreign flows (`/derivatives`)
+
+`src/lib/naver.ts` fetches from Naver's mobile stock API (`m.stock.naver.com`, free, no key, unofficial; futures 20 min delayed). KRX's data portal now requires a login, and Yahoo has no Korean derivatives or flow data. `src/lib/derivatives.ts` does the analysis, following chapters 17–18 of the book:
+
+- Foreign net buying in KOSPI200 futures (contracts) and the KOSPI cash market (KRW 100M) over **fixed 5- and 20-day windows**, with streak, buy/sell day counts, the largest single day and its share of the total, and whether today is a sign flip or just a smaller number.
+- KOSPI200 cash index position (SMA 20/60/200, A–F type) first, futures after.
+- Futures − cash **close difference**, labeled as not a same-time basis (cash closes 15:30, futures 15:45); roll days (new front contract) are marked and not compared.
+- An observation / hypothesis / "what we don't know" reading. Open interest, option OI, implied volatility (VKOSPI) and the theoretical price have no free source, so they are listed as unknown rather than guessed.
+- Program trading (today only) is shown separately and never added to investor flows. Nothing here feeds the stock scores.
+- Expiry calendar: monthly options (2nd Thursday), quarterly futures/options expiries, and weekly options (Mon/Thu). Fixed solar-date KRX closures move an expiry to the previous trading day; lunar holidays are not applied.
+- Naver's futures investor numbers carry no unit; they are read as contracts (by size), and the UI says so.
+
+Past days' flows are cached long-term per day, and the page re-fetches every minute or so.
 
 ## Agent research notes (optional)
 

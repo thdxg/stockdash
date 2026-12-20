@@ -49,7 +49,7 @@ export function AppSidebar() {
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter className="text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-        <p className="px-2 pb-1">데이터: Yahoo Finance (지연 가능). 투자 권유가 아닙니다.</p>
+        <p className="px-2 pb-1">데이터: Yahoo Finance, 선물·수급은 네이버 증권 (지연 가능). 투자 권유가 아닙니다.</p>
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

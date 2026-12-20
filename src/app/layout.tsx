@@ -42,7 +42,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                   {children}
                 </main>
                 <footer className="mx-auto hidden w-full max-w-[1400px] px-4 pb-6 text-xs text-muted-foreground md:block">
-                  데이터 출처: Yahoo Finance (지연될 수 있음). 점수는 기계적으로 산출한 추세 신호이며 투자 권유가
+                  데이터 출처: Yahoo Finance, 선물·수급은 네이버 증권 (지연될 수 있음). 점수는 기계적으로 산출한 추세 신호이며 투자 권유가
                   아닙니다. 투자 판단과 책임은 본인에게 있습니다.
                 </footer>
               </SidebarInset>
