@@ -7,9 +7,11 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { BottomNav } from "@/components/bottom-nav";
 import { Header } from "@/components/dashboard/header";
 import { MarketSwitchSlot } from "@/components/market-switch-server";
+import { CommandProvider } from "@/components/shell/command-provider";
+import { SiteFooter } from "@/components/shell/site-footer";
 import "./globals.css";
 
-const geistSans = Geist({ variable: "--font-sans", subsets: ["latin"] });
+const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
@@ -23,8 +25,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0a0a0a" },
+    { media: "(prefers-color-scheme: light)", color: "#f8f9fa" },
+    { media: "(prefers-color-scheme: dark)", color: "#111318" },
   ],
 };
 
@@ -32,22 +34,27 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full">
+        <a
+          href="#main"
+          className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:ring-2 focus:ring-ring"
+        >
+          본문으로 건너뛰기
+        </a>
         <ThemeProvider attribute="class" defaultTheme="light" disableTransitionOnChange>
-          <TooltipProvider>
-            <SidebarProvider>
-              <AppSidebar />
-              <SidebarInset className="min-w-0">
-                <Header marketSwitch={<MarketSwitchSlot />} />
-                <main className="mx-auto w-full max-w-[1400px] flex-1 px-3 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-4 sm:pt-6 md:pb-6">
-                  {children}
-                </main>
-                <footer className="mx-auto hidden w-full max-w-[1400px] px-4 pb-6 text-xs text-muted-foreground md:block">
-                  데이터 출처: Yahoo Finance, 선물·수급은 네이버 증권 (지연될 수 있음). 점수는 기계적으로 산출한 추세 신호이며 투자 권유가
-                  아닙니다. 투자 판단과 책임은 본인에게 있습니다.
-                </footer>
-              </SidebarInset>
-            </SidebarProvider>
-            <BottomNav />
+          <TooltipProvider delayDuration={300}>
+            <CommandProvider>
+              <SidebarProvider>
+                <AppSidebar />
+                <SidebarInset className="min-w-0">
+                  <Header marketSwitch={<MarketSwitchSlot />} />
+                  <main id="main" className="mx-auto w-full max-w-[1600px] flex-1 px-3 pt-3 pb-6 sm:px-4 sm:pt-4">
+                    {children}
+                  </main>
+                  <SiteFooter />
+                </SidebarInset>
+              </SidebarProvider>
+              <BottomNav />
+            </CommandProvider>
           </TooltipProvider>
         </ThemeProvider>
       </body>
