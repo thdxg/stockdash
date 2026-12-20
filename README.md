@@ -86,6 +86,29 @@ Format (`src/lib/insights.ts`):
 `sectorId` values are the `id`s in `src/lib/universe.ts` and `src/lib/universe-kr.ts`.
 On Vercel the filesystem is read-only at runtime, so the agent should commit the files to the repo, which triggers a redeploy (`next.config.ts` bundles `data/insights/` with the server).
 
+## Private operations: portfolio, plans, journal (`/portfolio`, `/plans`, `/journal`, `/settings`)
+
+The owner's side of the one-person investment firm, following 「차트로 결정한다」 (ch02, ch03, ch16, ch26–ch28, ch30):
+
+- **설정 (`/settings`)**: account equity and cash, kept separately for the KR account (KRW) and the US account (USD). Risk budgets, weights and open-risk limits are computed per account in its own currency; the USD/KRW rate is typed by hand and only used for consolidated totals and the combined journal equity curve. Risk per trade (default 1%), max total open risk, max position weight, max stop distance, ATR comparison multiple, fees/tax/slippage per market. Every default is the book's illustrative assumption, labeled 가정값. JSON export/import of all personal data.
+- **포트폴리오 (`/portfolio`)**: open (long) positions with current price, unrealized P/L, R multiple against the initial stop, distance to stop, open risk per position and per account vs the limit, weight vs the limit, and warnings (no stop, stop lowered vs plan, position taken without a plan, stop hit, within 1 ATR of the stop). Stop changes are kept as a history; lowering a stop needs a reason. Close or partially close a position to record a realized trade in the journal. Also hosts the watchlist and a position calculator.
+- **매매계획 (`/plans`)**: pre-buy plan card with the 7-step checklist (market → breadth → sector → RS → MA position → stop/size → execution), entry, max entry, structural stop and its reason, targets, size from the calculator, invalidation, cancel conditions, scenarios, and a decision (매수 검토 / 관망 / 배제). A plan only becomes 실행 대기 when everything is filled and nothing is 미확인; it is converted to a position with the actual fill, which recomputes the risk.
+- **매매일지 (`/journal`)**: realized trades with planned vs realized R, entry/exit reasons, process flags (plan, risk, execution, record), mistake category, tags and a free-text review. Statistics never show the win rate alone: payoff, expectancy `E = p·G − (1−p)·L − costs` (P/L is net of costs), break-even win rate `p* = L/(G+L)`, max drawdown and the gain needed to recover `d/(1−d)`, equity curve, R distribution, and a small-sample warning (n < 30 by default, 가정값).
+- **Position calculator** (`src/components/portfolio/position-calculator.tsx`): structural stop first, `qty = floor(risk budget ÷ (entry − stop))` capped by cash and the weight limit, ATR(14, Wilder) only for comparison, R:R to the first target, chase warning and refusal when the stop is too far. Risk math lives in `src/lib/risk.ts` (checks: `npx tsx scripts/check-risk.ts`).
+
+### Setup
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | On Vercel | Postgres connection string (Neon, Vercel Postgres, Supabase…). Tables are created automatically on first use. |
+| `APP_PASSWORD` | No | If set, the private pages and their server actions require logging in at `/login`. |
+| `AUTH_SECRET` | With `APP_PASSWORD` in production | Any long random string; signs the session cookie (`openssl rand -base64 32`). |
+
+- **Without `APP_PASSWORD` there is no login**: anyone who has the URL can read and edit the portfolio, plans and journal. Set `APP_PASSWORD` and `AUTH_SECRET` if the deployment URL may be shared.
+- **Database on Vercel**: Vercel project → Storage → Create Database → Neon (Postgres) → connect it to the project. The integration adds `DATABASE_URL` (the pooled URL is fine; the client disables prepared statements for poolers). Redeploy after adding variables. Elsewhere (Neon console, Supabase) copy the connection string into `DATABASE_URL`.
+- Without `DATABASE_URL` on Vercel the private pages show a setup notice instead of failing. Locally (no `DATABASE_URL`, not on Vercel) data is stored in an embedded Postgres (PGlite) under `.data/pglite` (git-ignored; override with `PGLITE_DIR`).
+- Personal data is always read at request time and never put in a shared cache.
+
 ## Develop
 
 ```bash
