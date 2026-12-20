@@ -88,7 +88,17 @@ The owner's side of the one-person investment firm, following 「차트로 결�
 - **포트폴리오 (`/portfolio`)**: open (long) positions with current price, unrealized P/L, R multiple against the initial stop, distance to stop, open risk per position and per account vs the limit, weight vs the limit, and warnings (no stop, stop lowered vs plan, position taken without a plan, stop hit, within 1 ATR of the stop). Stop changes are kept as a history; lowering a stop needs a reason. Close or partially close a position to record a realized trade in the journal. Also hosts the watchlist and a position calculator.
 - **매매계획 (`/plans`)**: pre-buy plan card with the 7-step checklist (market → breadth → sector → RS → MA position → stop/size → execution), entry, max entry, structural stop and its reason, targets, size from the calculator, invalidation, cancel conditions, scenarios, and a decision (매수 검토 / 관망 / 배제). A plan only becomes 실행 대기 when everything is filled and nothing is 미확인; it is converted to a position with the actual fill, which recomputes the risk.
 - **매매일지 (`/journal`)**: realized trades with planned vs realized R, entry/exit reasons, process flags (plan, risk, execution, record), mistake category, tags and a free-text review. Statistics never show the win rate alone: payoff, expectancy `E = p·G − (1−p)·L − costs` (P/L is net of costs), break-even win rate `p* = L/(G+L)`, max drawdown and the gain needed to recover `d/(1−d)`, equity curve, R distribution, and a small-sample warning (n < 30 by default, 가정값).
+- **판정 사후 성과 (`/validation`)**: checks whether the app's 매수 검토 / 관망 / 배제 decisions were right (ch29). See below.
 - **Position calculator** (`src/components/portfolio/position-calculator.tsx`): structural stop first, `qty = floor(risk budget ÷ (entry − stop))` capped by cash and the weight limit, ATR(14, Wilder) only for comparison, R:R to the first target, chase warning and refusal when the stop is too far. Risk math lives in `src/lib/risk.ts` (checks: `npx tsx scripts/check-risk.ts`).
+
+### Decision record and after-the-fact performance (`/validation`)
+
+The first step toward validating the rules (ch29): the decisions are recorded every trading day so that their outcomes can be measured later, instead of being judged from memory.
+
+- **Recording** (`src/lib/decision-log.ts`, table `decision_snapshots`, schema v2): one row per (trade date, market, symbol) with the confirmed close, decision (`review`/`wait`/`exclude`), wait-flag ids, A–F position type, reference score, the stock's market stage, sector id and `ASSUMPTIONS_VERSION`. The trade date is the last confirmed bar's date in the market's own time zone. The analysis is rerun uncached (`computeSnapshot`); if any bar is 장중 잠정, nothing is stored. Re-running on the same trading day overwrites (upsert); if the last confirmed bar is older than today (weekend, holiday, provider lag) and that date is already recorded, the run is skipped. Stocks whose last bar is older than the others (halted) are left out.
+- **Cron** (`vercel.json`): `GET /api/cron/record-decisions?market=kr` at 07:30 UTC Mon–Fri (16:30 KST, after the KRX close) and `?market=us` at 22:00 UTC Mon–Fri (07:00 KST, after the NYSE close). Vercel sends `Authorization: Bearer $CRON_SECRET`; the route refuses everything else (503 when `CRON_SECRET` is unset) and `src/proxy.ts` lets `/api/cron/*` through without a login session. Run it by hand with `curl -H "Authorization: Bearer $CRON_SECRET" "https://<host>/api/cron/record-decisions?market=kr"` (no `market` = both; `&force=1` re-records an already recorded older date).
+- **Page** (`src/lib/validation.ts`, pure and checked by `npx tsx scripts/check-validation.ts`): returns over 5, 20 and 60 trading days after the record date (close to close, the h-th benchmark session as the end date) and excess return over the stock's benchmark (KOSDAQ stocks vs KOSDAQ, price index, no dividends). Mean, median, N and the count with excess > 0, grouped by decision, wait flag (관망 only; a row with several flags is in each), A–F type, market stage and 가정값 version. A horizon that has not elapsed is 미도래 and a missing price is 결측: counted, never estimated or interpolated. N below the sample threshold (settings, default 30, 가정값) shows 표본 부족, and every figure carries 가정값·미검증.
+- Limits shown on the page: close-to-close is not executable (a T-close signal fills at T+1 at the earliest), no costs, daily records of the same stock overlap and are not independent, and the tracked universe is today's constituents (survivorship bias), so the status stays 검증 미완료.
 
 ### Setup
 
@@ -96,6 +106,7 @@ The owner's side of the one-person investment firm, following 「차트로 결�
 | --- | --- | --- |
 | `DATABASE_URL` | On Vercel | Postgres connection string (Neon, Vercel Postgres, Supabase…). Tables are created automatically on first use. |
 | `APP_PASSWORD` | No | If set, the **whole site** (market pages included) requires logging in at `/login` (`src/proxy.ts`); private server actions also check the session themselves. |
+| `CRON_SECRET` | For the decision recorder | Any long random string. Vercel Cron sends it as `Authorization: Bearer …` to `/api/cron/record-decisions`; without it the recorder refuses to run. |
 | `AUTH_SECRET` | With `APP_PASSWORD` in production | Any long random string; signs the session cookie (`openssl rand -base64 32`). |
 
 - **Without `APP_PASSWORD` there is no login**: anyone who has the URL can read and edit the portfolio, plans and journal. Set `APP_PASSWORD` and `AUTH_SECRET` if the deployment URL may be shared.
@@ -111,4 +122,4 @@ npm run dev     # http://localhost:3000
 npm run build
 ```
 
-Deploys to Vercel with no configuration and no environment variables.
+Deploys to Vercel with no configuration and no environment variables (the private pages and the daily decision recorder need `DATABASE_URL`, and the recorder also `CRON_SECRET`; see above).

@@ -1,0 +1,145 @@
+// After-the-fact performance of recorded decisions (docs/chart-lessons/ch29).
+// Pure functions only (no fetching, no Next imports) so scripts can check them.
+//
+// - Forward return over h trading days = close on the h-th benchmark session
+//   after the recorded date ÷ close on the recorded date − 1 (close to close,
+//   both from the same price series so later split adjustments cancel out).
+//   Not an executable return: a signal confirmed at T's close can only be
+//   filled at T+1 (ch29).
+// - Excess = stock return − benchmark return over the same two dates (%p).
+// - A horizon whose end date has not come yet is 미도래 (pending): never
+//   estimated or pro-rated. A missing stock price on the end date (halt, data
+//   gap) is 결측: left out and counted, not interpolated.
+
+import type { DecisionRow } from "./decision-log";
+
+export const HORIZONS = [5, 20, 60] as const;
+export type Horizon = (typeof HORIZONS)[number];
+
+/** Confirmed daily closes keyed by market-local trading date ('YYYY-MM-DD'), ascending. */
+export type DailySeries = { dates: string[]; closes: number[] };
+
+export type Forward =
+  | { status: "ok"; ret: number; bench: number; excess: number; endDate: string }
+  | { status: "pending" } // the h-th session after the record date has not closed yet
+  | { status: "missing"; reason: string }; // no price for the stock or benchmark on a needed date
+
+export function forwardReturn(
+  stock: DailySeries | undefined,
+  bench: DailySeries | undefined,
+  tradeDate: string,
+  h: number,
+): Forward {
+  if (!bench) return { status: "missing", reason: "벤치마크 시세 없음" };
+  if (!stock) return { status: "missing", reason: "종목 시세 없음" };
+  const b0 = bench.dates.indexOf(tradeDate);
+  if (b0 < 0) {
+    // The benchmark has no bar on the record date: if it is past the series, it is not out yet.
+    const last = bench.dates.at(-1);
+    return last != null && tradeDate > last ? { status: "pending" } : { status: "missing", reason: "기록일 벤치마크 봉 없음" };
+  }
+  const b1 = b0 + h;
+  if (b1 >= bench.dates.length) return { status: "pending" };
+  const endDate = bench.dates[b1];
+  const s0 = stock.dates.indexOf(tradeDate);
+  const s1 = stock.dates.indexOf(endDate);
+  if (s0 < 0) return { status: "missing", reason: "기록일 종목 봉 없음" };
+  if (s1 < 0) {
+    const last = stock.dates.at(-1);
+    return last != null && endDate > last ? { status: "pending" } : { status: "missing", reason: "종료일 종목 봉 없음(거래정지 등)" };
+  }
+  const ret = stock.closes[s1] / stock.closes[s0] - 1;
+  const benchRet = bench.closes[b1] / bench.closes[b0] - 1;
+  if (!Number.isFinite(ret) || !Number.isFinite(benchRet)) return { status: "missing", reason: "가격 오류" };
+  return { status: "ok", ret, bench: benchRet, excess: ret - benchRet, endDate };
+}
+
+export type Observation = { row: DecisionRow; fwd: Record<Horizon, Forward> };
+
+export function observe(
+  rows: DecisionRow[],
+  seriesOf: (symbol: string) => DailySeries | undefined,
+  benchOf: (symbol: string) => DailySeries | undefined,
+): Observation[] {
+  return rows.map((row) => {
+    const s = seriesOf(row.symbol);
+    const b = benchOf(row.symbol);
+    const fwd = Object.fromEntries(HORIZONS.map((h) => [h, forwardReturn(s, b, row.tradeDate, h)])) as Record<Horizon, Forward>;
+    return { row, fwd };
+  });
+}
+
+export function mean(xs: number[]): number | null {
+  return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+}
+
+export function median(xs: number[]): number | null {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+export type HorizonStats = {
+  n: number; // observations with a realized return
+  pending: number; // 미도래
+  missing: number; // 결측
+  meanRet: number | null;
+  medianRet: number | null;
+  meanExcess: number | null;
+  medianExcess: number | null;
+  positiveExcess: number; // count with excess > 0 (shown as a count, never alone as a rate)
+};
+
+export type GroupStats = { key: string; records: number; symbols: number; days: number; byHorizon: Record<Horizon, HorizonStats> };
+
+export function horizonStats(obs: Observation[], h: Horizon): HorizonStats {
+  const ok = obs.flatMap((o) => (o.fwd[h].status === "ok" ? [o.fwd[h] as Extract<Forward, { status: "ok" }>] : []));
+  const rets = ok.map((f) => f.ret);
+  const ex = ok.map((f) => f.excess);
+  return {
+    n: ok.length,
+    pending: obs.filter((o) => o.fwd[h].status === "pending").length,
+    missing: obs.filter((o) => o.fwd[h].status === "missing").length,
+    meanRet: mean(rets),
+    medianRet: median(rets),
+    meanExcess: mean(ex),
+    medianExcess: median(ex),
+    positiveExcess: ex.filter((x) => x > 0).length,
+  };
+}
+
+/**
+ * Groups observations by one or more keys per row (a row with several wait
+ * flags counts once in each flag's group) and summarizes every horizon.
+ * Groups keep the order of `order` first, then any other keys alphabetically.
+ */
+export function groupStats(
+  obs: Observation[],
+  keysOf: (row: DecisionRow) => string[],
+  order: string[] = [],
+  opts: { includeEmpty?: boolean } = {},
+): GroupStats[] {
+  // includeEmpty: list every key in `order` even with no records, so an absent group is visible.
+  const groups = new Map<string, Observation[]>(opts.includeEmpty ? order.map((k) => [k, []]) : []);
+  for (const o of obs) {
+    for (const k of keysOf(o.row)) {
+      const g = groups.get(k);
+      if (g) g.push(o);
+      else groups.set(k, [o]);
+    }
+  }
+  const rank = (k: string) => {
+    const i = order.indexOf(k);
+    return i < 0 ? order.length : i;
+  };
+  return [...groups.entries()]
+    .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+    .map(([key, list]) => ({
+      key,
+      records: list.length,
+      symbols: new Set(list.map((o) => o.row.symbol)).size,
+      days: new Set(list.map((o) => o.row.tradeDate)).size,
+      byHorizon: Object.fromEntries(HORIZONS.map((h) => [h, horizonStats(list, h)])) as Record<Horizon, HorizonStats>,
+    }));
+}

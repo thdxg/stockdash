@@ -596,6 +596,22 @@ export const DECISION_KO: Record<Decision, string> = {
   exclude: "배제",
 };
 
+/** Short labels of the ch25 wait flags (the same text `decide()` puts on each flag). */
+export const WAIT_FLAG_KO: Record<WaitFlagId, string> = {
+  insufficientData: "자료 부족",
+  trendUnclear: "추세 불명확",
+  extended: "이격 과다",
+  supportBroken: "지지 이탈",
+  failedBreakouts: "반복 돌파 실패",
+  lateStage: "상승 말기 신호",
+  bearRally: "하락 중 반등",
+  marketConflict: "시장 충돌",
+  sectorWeak: "업종 약세",
+  weakRS: "상대강도 약함",
+  illiquid: "유동성 부족",
+  poorRR: "손익비 불리",
+};
+
 export const STAGE_KO: Record<MarketStage, string> = {
   active: "신규 매수 적극 검토",
   reduce: "규모 줄여 검토",

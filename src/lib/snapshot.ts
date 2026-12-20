@@ -63,7 +63,14 @@ export async function getSnapshot(marketId: MarketId): Promise<Snapshot> {
   "use cache";
   cacheLife("hours");
   cacheTag("market", `market:${marketId}`);
+  return computeSnapshot(marketId);
+}
 
+/**
+ * The same analysis without the cache: the decision recorder (cron) must not
+ * read an hour-old snapshot taken while the session was still open.
+ */
+export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
   const cfg = MARKETS[marketId];
   const name = (sym: string) => cfg.names?.[sym];
   const symbols = Array.from(

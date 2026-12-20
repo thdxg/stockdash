@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -105,6 +105,29 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
          note text NOT NULL DEFAULT '',
          added_at timestamptz NOT NULL DEFAULT now()
        )`,
+    ],
+  },
+  {
+    version: 2,
+    statements: [
+      // Daily 매수 검토/관망/배제 decisions on confirmed closes, for after-the-fact validation (ch29).
+      // One row per (trade date, market, symbol); re-running the same day overwrites it.
+      `CREATE TABLE IF NOT EXISTS decision_snapshots (
+         trade_date text NOT NULL,
+         market text NOT NULL,
+         symbol text NOT NULL,
+         close double precision NOT NULL,
+         decision text NOT NULL CHECK (decision IN ('review', 'wait', 'exclude')),
+         wait_flags jsonb NOT NULL DEFAULT '[]'::jsonb,
+         ma_type text NOT NULL,
+         score double precision NOT NULL,
+         market_stage text,
+         sector_id text,
+         assumptions_version text NOT NULL,
+         created_at timestamptz NOT NULL DEFAULT now(),
+         PRIMARY KEY (trade_date, market, symbol)
+       )`,
+      `CREATE INDEX IF NOT EXISTS decision_snapshots_market_date_idx ON decision_snapshots (market, trade_date)`,
     ],
   },
 ];
