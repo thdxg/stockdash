@@ -19,6 +19,10 @@ individual stocks. Sidebar navigation on desktop, bottom tab bar on mobile.
 
 Colors follow the Korean market convention: red = up, blue = down.
 
+## Analysis gold standard
+
+The analysis is meant to follow the chart-trading book 「차트로 결정한다」. Its lessons are distilled chapter by chapter in [`docs/chart-lessons/`](docs/chart-lessons/README.md), which also lists where the current code still deviates from the book. `CLAUDE.md` points agents there.
+
 ## How the scoring works
 
 `src/lib/analysis.ts`. Each stock gets a 0–100 technical score:
