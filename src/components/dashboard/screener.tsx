@@ -6,49 +6,84 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { SIGNAL_KO, type Signal, type StockAnalysis } from "@/lib/analysis";
+import { DECISION_KO, type Decision, type StockAnalysis } from "@/lib/analysis";
+import type { MaPositionCode } from "@/lib/ma-position";
 import { isKrxCode, primaryLabel, priceDigits, secondaryLabel } from "@/lib/markets";
 import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Delta } from "./delta";
-import { ScoreMeter, SignalBadge } from "./signal-badge";
+import { AssumptionTag, DecisionBadge, PositionBadge, ProvisionalTag, ScoreMeter } from "./signal-badge";
 
-type Key = "symbol" | "price" | "change1d" | "change1m" | "change3m" | "changeYtd" | "rsi" | "fromHigh" | "score";
+type Key = "symbol" | "price" | "change1d" | "change1m" | "change3m" | "position" | "rs60" | "rsi" | "fromHigh" | "score" | "decision";
 
-const COLS: { key: Key; label: string; align?: "right"; hide?: boolean; hideSm?: boolean }[] = [
+const POSITION_ORDER: MaPositionCode[] = ["A", "B", "C", "D", "E", "watch", "ignore", "F", "na"];
+const POSITION_KO: Record<MaPositionCode, string> = {
+  A: "A유형",
+  B: "B유형",
+  C: "C유형",
+  D: "D유형",
+  E: "E유형",
+  F: "F유형",
+  watch: "관심종목으로 관찰",
+  ignore: "관심 가질 필요 없음",
+  na: "판정 불가",
+};
+const DECISION_ORDER: Record<Decision, number> = { review: 0, wait: 1, exclude: 2 };
+
+const value = (s: StockAnalysis, k: Key): string | number | null => {
+  switch (k) {
+    case "symbol":
+      return s.symbol;
+    case "position":
+      return -POSITION_ORDER.indexOf(s.position.code);
+    case "rs60":
+      return s.rsPct[60];
+    case "decision":
+      return -DECISION_ORDER[s.decision.decision];
+    default:
+      return s[k];
+  }
+};
+
+const COLS: { key: Key; label: string; title?: string; align?: "right"; hide?: boolean; hideSm?: boolean }[] = [
   { key: "symbol", label: "종목" },
   { key: "price", label: "현재가", align: "right" },
   { key: "change1d", label: "1일", align: "right" },
-  { key: "change1m", label: "1개월", align: "right", hide: true },
-  { key: "change3m", label: "3개월", align: "right", hideSm: true },
-  { key: "changeYtd", label: "연초 대비", align: "right", hide: true },
-  { key: "rsi", label: "RSI", align: "right", hide: true },
-  { key: "fromHigh", label: "고점 대비", align: "right", hide: true },
-  { key: "score", label: "점수" },
+  { key: "change1m", label: "20일", align: "right", hide: true },
+  { key: "change3m", label: "60일", align: "right", hideSm: true },
+  { key: "position", label: "위치", title: "저자의 A~F 위치 유형 (20·60·200일선, 종가 ≥ 이평 = 위)", hideSm: true },
+  { key: "rs60", label: "RS60 백분위", title: "유니버스 내 60거래일 수익률 백분위 (모집단 N은 셀 툴팁)", align: "right", hide: true },
+  { key: "rsi", label: "RSI(14)", align: "right", hide: true },
+  { key: "fromHigh", label: "52주 종가고점 대비", align: "right", hide: true },
+  { key: "score", label: "점수*", title: "참고 점수 (가정값·미검증)" },
+  { key: "decision", label: "판정" },
 ];
 
-const SIGNALS: Signal[] = ["Strong Buy", "Buy", "Hold", "Reduce", "Avoid"];
+const DECISIONS: Decision[] = ["review", "wait", "exclude"];
 
 export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors: { id: string; name: string }[] }) {
   const [sector, setSector] = useState("all");
-  const [signal, setSignal] = useState<Signal | "all">("all");
+  const [decision, setDecision] = useState<Decision | "all">("all");
+  const [position, setPosition] = useState<MaPositionCode | "all">("all");
   const [q, setQ] = useState("");
-  const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "score", dir: -1 });
+  const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "decision", dir: -1 });
 
   const rows = useMemo(() => {
     const query = q.trim().toLowerCase();
     return stocks
       .filter((s) => sector === "all" || s.sectorId === sector)
-      .filter((s) => signal === "all" || s.signal === signal)
+      .filter((s) => decision === "all" || s.decision.decision === decision)
+      .filter((s) => position === "all" || s.position.code === position)
       .filter((s) => !query || s.symbol.toLowerCase().includes(query) || s.name.toLowerCase().includes(query))
       .sort((a, b) => {
-        const av = a[sort.key];
-        const bv = b[sort.key];
+        const av = value(a, sort.key);
+        const bv = value(b, sort.key);
         if (av == null) return 1;
         if (bv == null) return -1;
-        return (av < bv ? -1 : av > bv ? 1 : 0) * sort.dir;
+        const c = (av < bv ? -1 : av > bv ? 1 : 0) * sort.dir;
+        return c || b.score - a.score;
       });
-  }, [stocks, sector, signal, q, sort]);
+  }, [stocks, sector, decision, position, q, sort]);
 
   const selectCls =
     "h-8 rounded-md border border-input bg-transparent px-2 text-base outline-none sm:text-sm focus-visible:ring-2 focus-visible:ring-ring/50";
@@ -56,8 +91,13 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
   return (
     <Card>
       <CardHeader>
-        <CardTitle>종목 스크리너</CardTitle>
-        <CardDescription>추적 중인 전체 {stocks.length}개 종목입니다. 열 제목을 누르면 정렬되고, 종목을 누르면 상세 분석을 볼 수 있습니다.</CardDescription>
+        <CardTitle className="flex items-center gap-2">
+          종목 스크리너 <AssumptionTag />
+        </CardTitle>
+        <CardDescription>
+          추적 중인 전체 {stocks.length}개 종목입니다. 판정(매수 검토 / 관망 / 배제)이 기본 정렬이고, 점수는 참고용입니다. 지표는
+          확정 종가 기준이며 장중 가격은 &lsquo;장중 잠정&rsquo;으로 표시됩니다.
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -77,15 +117,28 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
             ))}
           </select>
           <select
-            aria-label="신호"
-            value={signal}
-            onChange={(e) => setSignal(e.target.value as Signal | "all")}
+            aria-label="판정"
+            value={decision}
+            onChange={(e) => setDecision(e.target.value as Decision | "all")}
             className={selectCls}
           >
-            <option value="all">전체 신호</option>
-            {SIGNALS.map((s) => (
-              <option key={s} value={s}>
-                {SIGNAL_KO[s]}
+            <option value="all">전체 판정</option>
+            {DECISIONS.map((d) => (
+              <option key={d} value={d}>
+                {DECISION_KO[d]}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="위치 유형"
+            value={position}
+            onChange={(e) => setPosition(e.target.value as MaPositionCode | "all")}
+            className={selectCls}
+          >
+            <option value="all">전체 위치 유형</option>
+            {POSITION_ORDER.map((p) => (
+              <option key={p} value={p}>
+                {POSITION_KO[p]}
               </option>
             ))}
           </select>
@@ -96,7 +149,7 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
             <TableHeader className="sticky top-0 z-10 bg-card">
               <TableRow>
                 {COLS.map((c) => (
-                  <TableHead key={c.key} className={cn(c.align === "right" && "text-right", c.hide && "hidden md:table-cell", c.hideSm && "hidden sm:table-cell")}>
+                  <TableHead key={c.key} title={c.title} className={cn(c.align === "right" && "text-right", c.hide && "hidden md:table-cell", c.hideSm && "hidden sm:table-cell")}>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -110,7 +163,6 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
                     </Button>
                   </TableHead>
                 ))}
-                <TableHead>신호</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -122,15 +174,23 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
                       <div className="max-w-28 truncate text-xs text-muted-foreground sm:max-w-40">{secondaryLabel(s)}</div>
                     </Link>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{fmtPrice(s.price, priceDigits(s.currency))}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {s.provisional && <ProvisionalTag className="mr-1" />}
+                    {fmtPrice(s.price, priceDigits(s.currency))}
+                  </TableCell>
                   <TableCell className="text-right"><Delta value={s.change1d} /></TableCell>
                   <TableCell className="hidden text-right md:table-cell"><Delta value={s.change1m} /></TableCell>
                   <TableCell className="hidden text-right sm:table-cell"><Delta value={s.change3m} /></TableCell>
-                  <TableCell className="hidden text-right md:table-cell"><Delta value={s.changeYtd} /></TableCell>
+                  <TableCell className="hidden sm:table-cell"><PositionBadge position={s.position} /></TableCell>
+                  <TableCell className="hidden text-right tabular-nums md:table-cell" title={`N=${s.rsN[60]}`}>
+                    {fmtNum(s.rsPct[60], 0)}
+                  </TableCell>
                   <TableCell className="hidden text-right tabular-nums md:table-cell">{fmtNum(s.rsi, 0)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums md:table-cell">{fmtPct(s.fromHigh)}</TableCell>
                   <TableCell><ScoreMeter score={s.score} className="[&>div]:hidden sm:[&>div]:block" /></TableCell>
-                  <TableCell><SignalBadge signal={s.signal} /></TableCell>
+                  <TableCell title={s.decision.summary}>
+                    <DecisionBadge decision={s.decision.decision} marketOverride={s.decision.marketOverride} />
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

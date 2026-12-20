@@ -8,9 +8,10 @@ import type { ChartPoint } from "@/lib/snapshot";
 import { fmtPrice } from "@/lib/format";
 
 const config = {
-  close: { label: "종가", color: "var(--chart-1)" },
-  sma50: { label: "50일 이동평균", color: "var(--chart-2)" },
-  sma200: { label: "200일 이동평균", color: "var(--chart-3)" },
+  c: { label: "종가", color: "var(--chart-1)" },
+  sma20: { label: "20일선", color: "var(--chart-4)" },
+  sma60: { label: "60일선", color: "var(--chart-2)" },
+  sma200: { label: "200일선", color: "var(--chart-3)" },
 } satisfies ChartConfig;
 
 const RANGES = { "1M": 21, "3M": 63, "6M": 126, "1Y": 252 } as const;
@@ -48,9 +49,10 @@ export function PriceChart({ data }: { data: ChartPoint[] }) {
           />
           <ChartTooltip content={<ChartTooltipContent indicator="line" />} />
           <ChartLegend content={<ChartLegendContent />} />
-          <Line dataKey="close" stroke="var(--color-close)" strokeWidth={2} dot={false} isAnimationActive={false} />
-          <Line dataKey="sma50" stroke="var(--color-sma50)" strokeWidth={1.5} strokeDasharray="4 3" dot={false} isAnimationActive={false} connectNulls />
-          <Line dataKey="sma200" stroke="var(--color-sma200)" strokeWidth={1.5} strokeDasharray="1 3" dot={false} isAnimationActive={false} connectNulls />
+          <Line dataKey="c" stroke="var(--color-c)" strokeWidth={2} dot={false} isAnimationActive={false} />
+          <Line dataKey="sma20" stroke="var(--color-sma20)" strokeWidth={1.5} dot={false} isAnimationActive={false} />
+          <Line dataKey="sma60" stroke="var(--color-sma60)" strokeWidth={1.5} strokeDasharray="4 3" dot={false} isAnimationActive={false} />
+          <Line dataKey="sma200" stroke="var(--color-sma200)" strokeWidth={1.5} strokeDasharray="1 3" dot={false} isAnimationActive={false} />
         </LineChart>
       </ChartContainer>
     </div>

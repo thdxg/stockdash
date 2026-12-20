@@ -1,9 +1,38 @@
-import { CheckCircle2, CircleMinus, XCircle } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { primaryLabel } from "@/lib/markets";
-import { REGIME_KO, type Regime, type SectorAnalysis, type StockAnalysis } from "@/lib/analysis";
+import type { BreadthValue, MarketStage, Regime, SectorAnalysis, StockAnalysis } from "@/lib/analysis";
+import { AssumptionTag, PositionBadge, StageBadge } from "./signal-badge";
+
+// ch10 table: what to examine in each stage, and the failure path to watch.
+const POSTURE: Record<MarketStage, { todo: string; fail: string }> = {
+  active: { todo: "주도 업종·돌파·눌림 후보를 검토합니다.", fail: "이격 과대·상승 말기 추격" },
+  reduce: { todo: "확인 조건을 명시하고 노출 위험을 줄여 검토합니다.", fail: "단일 신호로 전환을 확정하는 것" },
+  hold: { todo: "신규 매수를 보류하고 반등 매매와 추세 매매를 엄격히 구분합니다.", fail: "반등을 상승 전환으로 오인하는 것" },
+};
+
+function BreadthCell({ name, b }: { name: string; b: BreadthValue }) {
+  const ch = b.change5;
+  return (
+    <div className="rounded-md border p-2">
+      <div className="text-xs text-muted-foreground">{name}</div>
+      <div className="text-lg font-semibold tabular-nums">{b.value == null ? "—" : `${Math.round(b.value * 100)}%`}</div>
+      <div
+        className={cn(
+          "text-xs tabular-nums",
+          ch == null ? "text-muted-foreground" : ch > 0 ? "text-up" : ch < 0 ? "text-down" : "text-muted-foreground",
+        )}
+      >
+        5일 {ch == null ? "—" : `${ch > 0 ? "+" : ""}${(ch * 100).toFixed(0)}%p`}
+      </div>
+      <div className="text-[10px] text-muted-foreground">
+        N={b.n}
+        {b.excluded ? ` (제외 ${b.excluded})` : ""}
+      </div>
+    </div>
+  );
+}
 
 export function RegimeCard({
   regime,
@@ -16,77 +45,87 @@ export function RegimeCard({
 }) {
   const leaders = sectors.filter((s) => s.stance === "Overweight").map((s) => s.name);
   const laggards = sectors.filter((s) => s.stance === "Underweight").map((s) => s.name);
-  const picks = stocks.filter((s) => s.signal === "Strong Buy" || s.signal === "Buy").slice(0, 3);
-
-  const posture =
-    regime.label === "Risk-On"
-      ? "투자 비중을 유지하고 주도 섹터·종목에 집중하기 좋은 환경입니다."
-      : regime.label === "Risk-Off"
-        ? "신중함이 필요한 환경입니다: 비중 축소, 타이트한 손절, 방어 섹터 위주로 대응하세요."
-        : "혼조세입니다: 선별적으로 접근하고 가장 강한 셋업 위주로 대응하세요.";
+  const review = stocks.filter((s) => s.decision.decision === "review").slice(0, 3);
+  const posture = POSTURE[regime.stage];
+  const br = regime.breadth;
 
   return (
     <Card>
       <CardHeader>
-        <CardDescription>오늘의 시장 진단</CardDescription>
-        <CardTitle className="flex items-center gap-2 text-2xl">
-          <Badge
-            className={cn(
-              "text-sm",
-              regime.label === "Risk-On" && "bg-up text-white dark:text-black",
-              regime.label === "Risk-Off" && "bg-down text-white dark:text-black",
-              regime.label === "Neutral" && "bg-muted text-foreground",
-            )}
-          >
-            {REGIME_KO[regime.label]}
-          </Badge>
-          <span className="text-sm font-normal text-muted-foreground tabular-nums">
-            점수 {regime.score > 0 ? "+" : ""}
-            {regime.score}
-          </span>
+        <CardDescription className="flex items-center justify-between gap-2">
+          <span>1단계 · 시장 환경</span>
+          <AssumptionTag />
+        </CardDescription>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
+          <StageBadge stage={regime.stage} className="text-sm" />
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
-        <p>{posture}</p>
-        {regime.label === "Risk-Off" && (
-          <p className="text-xs text-muted-foreground">
-            현재 매수 신호에는 10점이 추가로 필요합니다 (매수 ≥ 70, 적극 매수 ≥ 85).
+        <p>
+          {posture.todo} <span className="text-muted-foreground">주의할 실패 경로: {posture.fail}.</span>
+        </p>
+
+        <div className="space-y-3">
+          {regime.indexes.map((ix) => (
+            <div key={ix.symbol} className="space-y-1.5 rounded-md border p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{ix.label}</span>
+                <PositionBadge position={ix.position} />
+                {regime.indexes.length > 1 && <StageBadge stage={ix.stage} className="text-[11px]" />}
+              </div>
+              <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
+                {ix.facts.slice(1).map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+                {ix.swingText && <li>{ix.swingText}</li>}
+              </ul>
+            </div>
+          ))}
+        </div>
+
+        <div className="space-y-2">
+          <div className="text-xs font-medium text-muted-foreground">
+            시장 폭 — 추적 유니버스 {br.universe}종목 기준 (지수 전체 아님, 종가 ≥ 이동평균)
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            <BreadthCell name="B20 (20일선 위)" b={br.b20} />
+            <BreadthCell name="B60 (60일선 위)" b={br.b60} />
+            <BreadthCell name="B200 (200일선 위)" b={br.b200} />
+          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            상승 {br.advancers} · 하락 {br.decliners} · 보합 {br.unchanged} · 52주 종가 신고가 {br.newHighs} · 신저가{" "}
+            {br.newLows}
+            {br.highLowEligible < br.universe ? ` (신고·신저 판정 가능 ${br.highLowEligible}종목)` : ""}
           </p>
-        )}
-        <ul className="space-y-1.5">
-          {regime.points.map((p) => {
-            const Icon = p.good === true ? CheckCircle2 : p.good === false ? XCircle : CircleMinus;
-            return (
-              <li key={p.label} className="flex items-start gap-2">
-                <Icon
-                  className={cn(
-                    "mt-0.5 size-4 shrink-0",
-                    p.good === true ? "text-up" : p.good === false ? "text-down" : "text-muted-foreground",
-                  )}
-                  aria-label={p.good === true ? "긍정" : p.good === false ? "부정" : "중립"}
-                />
-                {p.label}
+        </div>
+
+        {regime.volatility && <p className="text-xs text-muted-foreground">{regime.volatility.text}</p>}
+
+        {regime.warnings.length > 0 && (
+          <ul className="space-y-1">
+            {regime.warnings.map((w) => (
+              <li key={w} className="flex items-start gap-2 text-xs">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-chart-4" aria-hidden /> {w}
               </li>
-            );
-          })}
-        </ul>
+            ))}
+          </ul>
+        )}
+
         <div className="space-y-1 border-t pt-3">
           <p>
-            <span className="text-muted-foreground">비중 확대: </span>
-            {leaders.length ? leaders.join(", ") : "두드러진 섹터 없음"}
+            <span className="text-muted-foreground">상위 업종: </span>
+            {leaders.length ? leaders.join(", ") : "두드러진 업종 없음"}
           </p>
           {laggards.length > 0 && (
             <p>
-              <span className="text-muted-foreground">회피: </span>
+              <span className="text-muted-foreground">하위 업종: </span>
               {laggards.join(", ")}
             </p>
           )}
-          {picks.length > 0 && (
-            <p>
-              <span className="text-muted-foreground">주목 종목: </span>
-              {picks.map((p) => primaryLabel(p)).join(", ")}
-            </p>
-          )}
+          <p>
+            <span className="text-muted-foreground">매수 검토 종목: </span>
+            {review.length ? review.map((p) => primaryLabel(p)).join(", ") : "없음"}
+          </p>
         </div>
       </CardContent>
     </Card>

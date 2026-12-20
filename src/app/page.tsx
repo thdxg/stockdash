@@ -23,7 +23,9 @@ async function Home() {
   const marketId = await getMarketId();
   const [snap, insights] = await Promise.all([getSnapshot(marketId), getInsights(marketId)]);
   if (snap.stocks.length === 0) return <DataError snap={snap} />;
-  const picks = snap.stocks.filter((s) => s.signal === "Strong Buy" || s.signal === "Buy").slice(0, 4);
+  // Already sorted: 매수 검토 first, then by the (가정값) score.
+  const picks = snap.stocks.filter((s) => s.decision.decision === "review").slice(0, 4);
+  const blockedByMarket = snap.stocks.filter((s) => s.decision.marketOverride).length;
 
   return (
     <div className="space-y-6 sm:space-y-8">
@@ -42,18 +44,25 @@ async function Home() {
           <ForeignSummary />
         </Suspense>
       )}
-      <Section title="오늘의 추천 종목" description="추세 점수 상위 매수 신호 종목" href="/picks">
+      <Section
+        title="매수 검토 종목"
+        description="시장 → 업종 → 종목 → 위치 순서로 보류 사유가 없는 종목 (확정 종가 기준, 판정 규칙은 가정값·미검증)"
+        href="/picks"
+      >
         {picks.length ? (
           <TopPicks stocks={picks} />
         ) : (
-          <p className="text-sm text-muted-foreground">오늘은 매수 신호가 나온 종목이 없습니다. 현금 보유도 하나의 전략입니다.</p>
+          <p className="text-sm text-muted-foreground">
+            오늘은 매수 검토 종목이 없습니다
+            {blockedByMarket ? ` (시장 단계 '신규 매수 보류'로 관망 처리된 종목 ${blockedByMarket}개)` : ""}. 관망도 정상적인 결정입니다.
+          </p>
         )}
       </Section>
-      <Section title="추천 섹터" description="오늘 가장 강한 3개 섹터와 섹터별 최고 점수 종목" href="/sectors">
+      <Section title="상위 업종" description="업종 점수(가정값) 상위 3개와 업종 내 종목의 판정" href="/sectors">
         <SectorRecs sectors={snap.sectors} stocks={snap.stocks} />
       </Section>
       <p className="text-xs text-muted-foreground md:hidden">
-        데이터 출처: Yahoo Finance, 선물·수급은 네이버 증권 (지연될 수 있음). 점수는 기계적 추세 신호이며 투자 권유가 아닙니다.
+        데이터 출처: Yahoo Finance, 선물·수급은 네이버 증권 (지연될 수 있음). 판정·점수는 검증되지 않은 가정값 규칙이며 투자 권유가 아닙니다.
       </p>
     </div>
   );
