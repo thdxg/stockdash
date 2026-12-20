@@ -52,6 +52,7 @@ export type Metrics = {
 export type StockAnalysis = Metrics & {
   symbol: string;
   name: string;
+  currency: string;
   sectorId: string | null;
   sectorName: string | null;
   technicalScore: number; // 0-100, the stock on its own
@@ -128,7 +129,7 @@ export function computeMetrics(h: History, bench?: History): Metrics {
   };
 }
 
-function scoreStock(m: Metrics) {
+function scoreStock(m: Metrics, bench: string) {
   const reasons: string[] = [];
   const risks: string[] = [];
 
@@ -153,12 +154,12 @@ function scoreStock(m: Metrics) {
     } else risks.push("50일선이 200일선 아래 (데드크로스 국면)");
   }
 
-  // Momentum (25): 3-month return relative to the S&P 500.
+  // Momentum (25): 3-month return relative to the market benchmark.
   let momentum = 12.5;
   if (m.rs3m != null) {
     momentum = lerp(m.rs3m, -0.15, 0.15, 25);
-    if (m.rs3m > 0.05) reasons.push(`3개월간 S&P 500 대비 ${pct(m.rs3m)} 초과 수익`);
-    else if (m.rs3m < -0.05) risks.push(`3개월간 S&P 500 대비 ${pct(-m.rs3m).slice(1)} 부진`);
+    if (m.rs3m > 0.05) reasons.push(`3개월간 ${bench} 대비 ${pct(m.rs3m)} 초과 수익`);
+    else if (m.rs3m < -0.05) risks.push(`3개월간 ${bench} 대비 ${pct(-m.rs3m).slice(1)} 부진`);
   }
 
   // RSI (15): rewards healthy momentum, penalizes stretched readings.
@@ -231,9 +232,10 @@ export function analyzeStock(
   h: History,
   bench: History | undefined,
   sector: { id: string; name: string; score: number } | null,
+  opts: { benchLabel: string; name?: string },
 ): StockAnalysis {
   const m = computeMetrics(h, bench);
-  const s = scoreStock(m);
+  const s = scoreStock(m, opts.benchLabel);
   const score = sector
     ? Math.round(s.total * (1 - SECTOR_WEIGHT) + sector.score * SECTOR_WEIGHT)
     : s.total;
@@ -242,7 +244,8 @@ export function analyzeStock(
   return {
     ...m,
     symbol: h.symbol,
-    name: h.name,
+    name: opts.name ?? h.name,
+    currency: h.currency,
     sectorId: sector?.id ?? null,
     sectorName: sector?.name ?? null,
     technicalScore: s.total,
@@ -261,6 +264,7 @@ export function analyzeSector(
   bench: History | undefined,
   constituents: Metrics[],
   constituentScores: number[],
+  benchLabel: string,
 ): Omit<SectorAnalysis, "rank" | "stance"> {
   const m = computeMetrics(etf, bench);
   const reasons: string[] = [];
@@ -279,7 +283,7 @@ export function analyzeSector(
     (m.rs3m != null ? lerp(m.rs3m, -0.12, 0.12, 25) : 12.5);
   if (m.rs3m != null)
     reasons.push(
-      `3개월간 S&P 500 대비 ${pct(Math.abs(m.rs3m)).slice(1)} ${m.rs3m >= 0 ? "초과 수익" : "부진"}`,
+      `3개월간 ${benchLabel} 대비 ${pct(Math.abs(m.rs3m)).slice(1)} ${m.rs3m >= 0 ? "초과 수익" : "부진"}`,
     );
   // Trend (25)
   let trend = 0;
@@ -330,26 +334,28 @@ export type Regime = {
 
 export function assessRegime(
   spy: Metrics | undefined,
-  vix: number | undefined,
+  vol: { value: number; label: string } | undefined,
   breadth: number | null,
+  benchLabel: string,
 ): Regime {
+  const vix = vol?.value;
   const points: Regime["points"] = [];
   let s = 0;
   if (spy?.sma200 != null) {
     const ok = spy.price > spy.sma200;
     s += ok ? 30 : -30;
-    points.push({ label: ok ? "S&P 500이 200일 이동평균 위" : "S&P 500이 200일 이동평균 아래", good: ok });
+    points.push({ label: `${benchLabel}: ${ok ? "200일 이동평균 위" : "200일 이동평균 아래"}`, good: ok });
   }
   if (spy?.sma50 != null) {
     const ok = spy.price > spy.sma50;
     s += ok ? 20 : -20;
-    points.push({ label: ok ? "S&P 500이 50일 이동평균 위" : "S&P 500이 50일 이동평균 아래", good: ok });
+    points.push({ label: `${benchLabel}: ${ok ? "50일 이동평균 위" : "50일 이동평균 아래"}`, good: ok });
   }
   if (vix != null) {
     const lvl = vix < 15 ? "안정" : vix < 20 ? "보통" : vix < 30 ? "상승" : "공포 구간";
     const good = vix < 20 ? true : vix >= 30 ? false : null;
     s += vix < 15 ? 25 : vix < 20 ? 10 : vix < 30 ? -15 : -35;
-    points.push({ label: `VIX ${vix.toFixed(1)}: 변동성 ${lvl}`, good });
+    points.push({ label: `${vol?.label} ${vix.toFixed(1)}: 변동성 ${lvl}`, good });
   }
   if (breadth != null) {
     const good = breadth >= 0.6 ? true : breadth < 0.4 ? false : null;

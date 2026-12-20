@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { SIGNAL_KO, type Signal, type StockAnalysis } from "@/lib/analysis";
+import { isKrxCode, primaryLabel, priceDigits, secondaryLabel } from "@/lib/markets";
 import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Delta } from "./delta";
@@ -117,11 +118,11 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
                 <TableRow key={s.symbol}>
                   <TableCell>
                     <Link href={`/stock/${encodeURIComponent(s.symbol)}`} className="hover:underline">
-                      <div className="font-mono font-medium">{s.symbol}</div>
-                      <div className="max-w-28 truncate text-xs text-muted-foreground sm:max-w-40">{s.name}</div>
+                      <div className={isKrxCode(s.symbol) ? "max-w-28 truncate font-medium sm:max-w-40" : "font-mono font-medium"}>{primaryLabel(s)}</div>
+                      <div className="max-w-28 truncate text-xs text-muted-foreground sm:max-w-40">{secondaryLabel(s)}</div>
                     </Link>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{fmtPrice(s.price)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtPrice(s.price, priceDigits(s.currency))}</TableCell>
                   <TableCell className="text-right"><Delta value={s.change1d} /></TableCell>
                   <TableCell className="hidden text-right md:table-cell"><Delta value={s.change1m} /></TableCell>
                   <TableCell className="hidden text-right sm:table-cell"><Delta value={s.change3m} /></TableCell>

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { StockAnalysis } from "@/lib/analysis";
+import { isKrxCode, primaryLabel, priceDigits } from "@/lib/markets";
 import { fmtNum, fmtPrice } from "@/lib/format";
 import { Delta } from "./delta";
 import { ScoreMeter, SignalBadge } from "./signal-badge";
@@ -32,11 +33,11 @@ export function StockTable({
           <TableRow key={s.symbol}>
             <TableCell>
               <Link href={`/stock/${encodeURIComponent(s.symbol)}`} className="hover:underline">
-                <span className="font-mono font-medium">{s.symbol}</span>
+                <span className={isKrxCode(s.symbol) ? "font-medium" : "font-mono font-medium"}>{primaryLabel(s)}</span>
                 <span className="ml-2 hidden text-xs text-muted-foreground sm:inline">{s.sectorName}</span>
               </Link>
             </TableCell>
-            <TableCell className="text-right tabular-nums">{fmtPrice(s.price)}</TableCell>
+            <TableCell className="text-right tabular-nums">{fmtPrice(s.price, priceDigits(s.currency))}</TableCell>
             <TableCell className="text-right"><Delta value={s.change1d} /></TableCell>
             {extra && <TableCell className="text-right tabular-nums">{extra.render(s)}</TableCell>}
             <TableCell className="hidden text-right tabular-nums sm:table-cell">{fmtNum(s.rsi, 0)}</TableCell>

@@ -4,15 +4,16 @@ import {
   analyzeStock,
   assessRegime,
   assignStances,
-  toSignal,
   computeMetrics,
+  toSignal,
   type Regime,
   type SectorAnalysis,
   type StockAnalysis,
 } from "./analysis";
 import { fetchHistory, fetchMany, type History } from "./market-data";
 import { smaSeries } from "./indicators";
-import { BENCHMARK, MARKET_TICKERS, SECTORS, sectorOf, type MarketTicker } from "./universe";
+import { MARKETS, marketForSymbol, sectorOf } from "./markets";
+import type { MarketId, MarketTicker } from "./universe";
 
 export type MarketTile = MarketTicker & {
   price: number;
@@ -22,6 +23,10 @@ export type MarketTile = MarketTicker & {
 };
 
 export type Snapshot = {
+  marketId: MarketId;
+  marketLabel: string;
+  benchmarkLabel: string;
+  currency: string;
   asOf: number; // market time of the latest bar (unix seconds)
   generatedAt: number; // when this analysis ran (ms)
   market: MarketTile[];
@@ -36,41 +41,51 @@ export type Snapshot = {
  * Cached for an hour (Next.js `hours` profile), so the trend analysis is
  * refreshed throughout each trading day; the Refresh button forces a rerun.
  */
-export async function getSnapshot(): Promise<Snapshot> {
+export async function getSnapshot(marketId: MarketId): Promise<Snapshot> {
   "use cache";
   cacheLife("hours");
-  cacheTag("market");
+  cacheTag("market", `market:${marketId}`);
 
+  const cfg = MARKETS[marketId];
+  const benchLabel = cfg.benchmarkLabel;
+  const name = (sym: string) => cfg.names?.[sym];
   const symbols = Array.from(
     new Set([
-      ...MARKET_TICKERS.map((t) => t.symbol),
-      ...SECTORS.flatMap((s) => [s.etf, ...s.stocks]),
+      cfg.benchmark,
+      ...(cfg.volatility ? [cfg.volatility] : []),
+      ...cfg.tickers.map((t) => t.symbol),
+      ...cfg.sectors.flatMap((s) => [s.etf, ...s.stocks]),
     ]),
   );
   const { results, errors } = await fetchMany(symbols);
-  const bench = results.get(BENCHMARK);
+  const bench = results.get(cfg.benchmark);
 
   // Sectors first (stock scores are tilted by their sector's score).
-  const rawSectors = SECTORS.flatMap((def) => {
+  const rawSectors = cfg.sectors.flatMap((def) => {
     const etf = results.get(def.etf);
     if (!etf) return [];
     const members = def.stocks.map((s) => results.get(s)).filter((h): h is History => !!h);
     const metrics = members.map((h) => computeMetrics(h, bench));
-    const techScores = members.map((h) => analyzeStock(h, bench, null).technicalScore);
-    return [analyzeSector(def, etf, bench, metrics, techScores)];
+    const techScores = members.map((h) => analyzeStock(h, bench, null, { benchLabel }).technicalScore);
+    return [analyzeSector(def, etf, bench, metrics, techScores, benchLabel)];
   });
   const sectors = assignStances(rawSectors);
 
-  const scored = SECTORS.flatMap((def) => {
+  const scored = cfg.sectors.flatMap((def) => {
     const sec = sectors.find((s) => s.id === def.id);
     return def.stocks.flatMap((sym) => {
       const h = results.get(sym);
       if (!h) return [];
-      return [analyzeStock(h, bench, sec ? { id: sec.id, name: sec.name, score: sec.score } : null)];
+      return [
+        analyzeStock(h, bench, sec ? { id: sec.id, name: sec.name, score: sec.score } : null, {
+          benchLabel,
+          name: name(sym),
+        }),
+      ];
     });
   }).sort((a, b) => b.score - a.score);
 
-  const market: MarketTile[] = MARKET_TICKERS.flatMap((t) => {
+  const market: MarketTile[] = cfg.tickers.flatMap((t) => {
     const h = results.get(t.symbol);
     if (!h) return [];
     const m = computeMetrics(h);
@@ -81,13 +96,31 @@ export async function getSnapshot(): Promise<Snapshot> {
   const breadth = withSma.length
     ? withSma.filter((s) => s.price > (s.sma50 as number)).length / withSma.length
     : null;
-  const vix = results.get("^VIX")?.price;
-  const regime = assessRegime(bench ? computeMetrics(bench) : undefined, vix, breadth);
+  const volH = cfg.volatility ? results.get(cfg.volatility) : undefined;
+  const volLabel = cfg.tickers.find((t) => t.symbol === cfg.volatility)?.label ?? "VIX";
+  const regime = assessRegime(
+    bench ? computeMetrics(bench) : undefined,
+    volH ? { value: volH.price, label: volLabel } : undefined,
+    breadth,
+    benchLabel,
+  );
   const stocks = scored.map((s) => ({ ...s, signal: toSignal(s.score, regime.label) }));
 
   const asOf = Math.max(0, ...Array.from(results.values()).map((h) => h.marketTime));
 
-  return { asOf, generatedAt: Date.now(), market, regime, sectors, stocks, errors };
+  return {
+    marketId,
+    marketLabel: cfg.label,
+    benchmarkLabel: benchLabel,
+    currency: cfg.currency,
+    asOf,
+    generatedAt: Date.now(),
+    market,
+    regime,
+    sectors,
+    stocks,
+    errors,
+  };
 }
 
 export type ChartPoint = {
@@ -100,6 +133,7 @@ export type ChartPoint = {
 
 export type StockDetail = {
   analysis: StockAnalysis;
+  benchmarkLabel: string;
   exchange: string;
   currency: string;
   chart: ChartPoint[];
@@ -117,13 +151,17 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
   } catch {
     return null;
   }
+  const cfg = marketForSymbol(h.symbol);
   const [bench, snapshot] = await Promise.all([
-    fetchHistory(BENCHMARK, "2y").catch(() => undefined),
-    getSnapshot(),
+    fetchHistory(cfg.benchmark, "2y").catch(() => undefined),
+    getSnapshot(cfg.id),
   ]);
-  const def = sectorOf(h.symbol);
+  const def = sectorOf(cfg, h.symbol);
   const sec = def ? snapshot.sectors.find((s) => s.id === def.id) : undefined;
-  const base = analyzeStock(h, bench, sec ? { id: sec.id, name: sec.name, score: sec.score } : null);
+  const base = analyzeStock(h, bench, sec ? { id: sec.id, name: sec.name, score: sec.score } : null, {
+    benchLabel: cfg.benchmarkLabel,
+    name: cfg.names?.[h.symbol],
+  });
   const analysis = { ...base, signal: toSignal(base.score, snapshot.regime.label) };
 
   const closes = h.bars.map((b) => b.c);
@@ -132,5 +170,11 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
   const chart = h.bars.map((b, i) => ({ t: b.t, close: b.c, volume: b.v, sma50: s50[i], sma200: s200[i] }));
 
   // Show one year; the extra year only warms up the 200-day average.
-  return { analysis, exchange: h.exchange, currency: h.currency, chart: chart.slice(-252) };
+  return {
+    analysis,
+    benchmarkLabel: cfg.benchmarkLabel,
+    exchange: h.exchange,
+    currency: h.currency,
+    chart: chart.slice(-252),
+  };
 }

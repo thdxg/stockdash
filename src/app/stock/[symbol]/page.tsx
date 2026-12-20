@@ -7,13 +7,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { getStockDetail } from "@/lib/snapshot";
 import { SCORE_MAX, type ScoreParts } from "@/lib/analysis";
 import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
+import { isKrxCode, primaryLabel, priceDigits, secondaryLabel } from "@/lib/markets";
 import { Delta } from "@/components/dashboard/delta";
 import { PriceChart } from "@/components/dashboard/price-chart";
 import { ScoreMeter, SignalBadge } from "@/components/dashboard/signal-badge";
 
 const PART_LABEL: Record<keyof ScoreParts, string> = {
   trend: "추세 (이동평균)",
-  momentum: "S&P 500 대비 모멘텀 (3개월)",
+  momentum: "벤치마크 대비 모멘텀 (3개월)",
   rsi: "RSI 건전성",
   macd: "MACD",
   highs: "52주 신고가 근접",
@@ -57,6 +58,7 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
   }
 
   const a = detail.analysis;
+  const d = priceDigits(detail.currency);
   const stats: [string, React.ReactNode][] = [
     ["1일", <Delta key="1d" value={a.change1d} />],
     ["1주", <Delta key="1w" value={a.change1w} />],
@@ -64,13 +66,13 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
     ["3개월", <Delta key="3m" value={a.change3m} />],
     ["6개월", <Delta key="6m" value={a.change6m} />],
     ["연초 대비", <Delta key="ytd" value={a.changeYtd} />],
-    ["S&P 500 대비 (3개월)", <Delta key="rs" value={a.rs3m} />],
+    [`${detail.benchmarkLabel} 대비 (3개월)`, <Delta key="rs" value={a.rs3m} />],
     ["RSI (14)", fmtNum(a.rsi, 0)],
     ["MACD 히스토그램", `${fmtNum(a.macdHist, 2)} ${a.macdRising ? "(상승 중)" : "(하락 중)"}`],
-    ["20일 이동평균", a.sma20 != null ? fmtPrice(a.sma20) : "—"],
-    ["50일 이동평균", a.sma50 != null ? fmtPrice(a.sma50) : "—"],
-    ["200일 이동평균", a.sma200 != null ? fmtPrice(a.sma200) : "—"],
-    ["52주 범위", `${fmtPrice(a.low52)} – ${fmtPrice(a.high52)}`],
+    ["20일 이동평균", a.sma20 != null ? fmtPrice(a.sma20, d) : "—"],
+    ["50일 이동평균", a.sma50 != null ? fmtPrice(a.sma50, d) : "—"],
+    ["200일 이동평균", a.sma200 != null ? fmtPrice(a.sma200, d) : "—"],
+    ["52주 범위", `${fmtPrice(a.low52, d)} – ${fmtPrice(a.high52, d)}`],
     ["52주 고점 대비", fmtPct(a.fromHigh)],
     ["변동성 (20일, 연환산)", fmtPct(a.vol20, 0, false)],
     ["20일 평균 대비 거래량", a.volumeRatio != null ? `${a.volumeRatio.toFixed(2)}×` : "—"],
@@ -81,17 +83,17 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="font-mono text-3xl font-semibold">{a.symbol}</h1>
+            <h1 className={isKrxCode(a.symbol) ? "text-3xl font-semibold" : "font-mono text-3xl font-semibold"}>{primaryLabel(a)}</h1>
             <SignalBadge signal={a.signal} className="text-sm" />
           </div>
           <p className="text-muted-foreground">
-            {a.name} · {detail.exchange}
+            {secondaryLabel(a)} · {detail.exchange}
             {a.sectorName ? ` · ${a.sectorName}` : ""}
           </p>
         </div>
         <div className="text-right">
           <div className="text-3xl font-semibold tabular-nums">
-            {fmtPrice(a.price)} <span className="text-base text-muted-foreground">{detail.currency}</span>
+            {fmtPrice(a.price, d)} <span className="text-base text-muted-foreground">{detail.currency}</span>
           </div>
           <Delta value={a.change1d} digits={2} />
         </div>

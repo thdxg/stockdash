@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { StockAnalysis } from "@/lib/analysis";
+import { isKrxCode, primaryLabel, priceDigits, secondaryLabel } from "@/lib/markets";
 import { fmtPrice } from "@/lib/format";
 import { Delta } from "./delta";
 import { ScoreMeter, SignalBadge } from "./signal-badge";
@@ -20,16 +21,16 @@ export function TopPicks({ stocks }: { stocks: StockAnalysis[] }) {
                 <SignalBadge signal={s.signal} />
               </CardDescription>
               <CardTitle className="flex items-baseline justify-between gap-2">
-                <span className="font-mono text-xl">{s.symbol}</span>
-                <span className="text-base tabular-nums">{fmtPrice(s.price)}</span>
+                <span className={isKrxCode(s.symbol) ? "truncate text-xl" : "font-mono text-xl"}>{primaryLabel(s)}</span>
+                <span className="text-base tabular-nums">{fmtPrice(s.price, priceDigits(s.currency))}</span>
               </CardTitle>
               <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span className="truncate">{s.name}</span>
+                <span className="truncate">{secondaryLabel(s)}</span>
                 <Delta value={s.change1d} className="text-xs" />
               </div>
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
-              <Sparkline data={s.spark} label={`${s.symbol} 30일 추이`} />
+              <Sparkline data={s.spark} label={`${primaryLabel(s)} 30일 추이`} />
               <div className="flex items-center justify-between">
                 <ScoreMeter score={s.score} />
                 <span className="text-xs text-muted-foreground">

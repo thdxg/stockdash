@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { getSnapshot } from "@/lib/snapshot";
+import { getMarketId } from "@/lib/market-pref";
 import { Screener } from "@/components/dashboard/screener";
 import { AsOf, DataError, PageSkeleton } from "@/components/dashboard/states";
 
@@ -14,7 +15,7 @@ export default function ScreenerPage() {
 }
 
 async function ScreenerView() {
-  const snap = await getSnapshot();
+  const snap = await getSnapshot(await getMarketId());
   if (snap.stocks.length === 0) return <DataError snap={snap} />;
   return (
     <div className="space-y-4">

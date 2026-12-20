@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { getSnapshot } from "@/lib/snapshot";
+import { getMarketId } from "@/lib/market-pref";
 import { getInsights } from "@/lib/insights";
 import { MarketOverview } from "@/components/dashboard/market-overview";
 import { RegimeCard } from "@/components/dashboard/regime-card";
@@ -17,7 +18,7 @@ export default function HomePage() {
 }
 
 async function Home() {
-  const [snap, insights] = await Promise.all([getSnapshot(), getInsights()]);
+  const [snap, insights] = await Promise.all([getSnapshot(await getMarketId()), getInsights()]);
   if (snap.stocks.length === 0) return <DataError snap={snap} />;
   const picks = snap.stocks.filter((s) => s.signal === "Strong Buy" || s.signal === "Buy").slice(0, 4);
 

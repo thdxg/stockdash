@@ -8,7 +8,21 @@ export type Sector = {
   stocks: string[];
 };
 
-export const SECTORS: Sector[] = [
+export type MarketId = "us" | "kr";
+
+export type MarketConfig = {
+  id: MarketId;
+  label: string; // e.g. "미국"
+  currency: "USD" | "KRW";
+  benchmark: string; // liquid ETF used for relative strength and regime
+  benchmarkLabel: string; // shown in text, e.g. "S&P 500"
+  volatility?: string; // volatility index symbol, if Yahoo has one
+  tickers: MarketTicker[];
+  sectors: Sector[];
+  names?: Record<string, string>; // display-name overrides (e.g. Korean names)
+};
+
+const US_SECTORS: Sector[] = [
   {
     id: "tech",
     name: "기술",
@@ -79,7 +93,7 @@ export const SECTORS: Sector[] = [
 
 export type MarketTicker = { symbol: string; label: string; kind: "index" | "rate" | "commodity" | "crypto" | "fx" | "volatility" };
 
-export const MARKET_TICKERS: MarketTicker[] = [
+const US_TICKERS: MarketTicker[] = [
   { symbol: "SPY", label: "S&P 500", kind: "index" },
   { symbol: "QQQ", label: "Nasdaq 100", kind: "index" },
   { symbol: "DIA", label: "다우 30", kind: "index" },
@@ -92,8 +106,13 @@ export const MARKET_TICKERS: MarketTicker[] = [
   { symbol: "BTC-USD", label: "비트코인", kind: "crypto" },
 ];
 
-export const BENCHMARK = "SPY";
-
-export function sectorOf(symbol: string): Sector | undefined {
-  return SECTORS.find((s) => s.stocks.includes(symbol));
-}
+export const US: MarketConfig = {
+  id: "us",
+  label: "미국",
+  currency: "USD",
+  benchmark: "SPY",
+  benchmarkLabel: "S&P 500",
+  volatility: "^VIX",
+  tickers: US_TICKERS,
+  sectors: US_SECTORS,
+};

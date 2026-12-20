@@ -32,7 +32,7 @@ export function AppSidebar() {
                 </div>
                 <div className="grid flex-1 text-left leading-tight">
                   <span className="font-semibold">StockDash</span>
-                  <span className="text-xs text-muted-foreground">미국 주식 추세 분석</span>
+                  <span className="text-xs text-muted-foreground">미국·한국 주식 추세 분석</span>
                 </div>
               </Link>
             </SidebarMenuButton>

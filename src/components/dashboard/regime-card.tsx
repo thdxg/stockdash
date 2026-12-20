@@ -2,6 +2,7 @@ import { CheckCircle2, CircleMinus, XCircle } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { primaryLabel } from "@/lib/markets";
 import { REGIME_KO, type Regime, type SectorAnalysis, type StockAnalysis } from "@/lib/analysis";
 
 export function RegimeCard({
@@ -83,7 +84,7 @@ export function RegimeCard({
           {picks.length > 0 && (
             <p>
               <span className="text-muted-foreground">주목 종목: </span>
-              {picks.map((p) => p.symbol).join(", ")}
+              {picks.map((p) => primaryLabel(p)).join(", ")}
             </p>
           )}
         </div>

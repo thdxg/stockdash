@@ -11,7 +11,7 @@ import { Delta } from "./delta";
 import { SectorChart } from "./sector-chart";
 import { ScoreMeter, StanceBadge } from "./signal-badge";
 
-export function SectorSection({ sectors }: { sectors: SectorAnalysis[] }) {
+export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis[]; benchLabel: string }) {
   const [win, setWin] = useState<"1m" | "3m">("3m");
   const [view, setView] = useState<"chart" | "table">("chart");
   const rows = sectors.map((s) => ({
@@ -26,7 +26,7 @@ export function SectorSection({ sectors }: { sectors: SectorAnalysis[] }) {
       <CardHeader>
         <CardTitle>섹터 순환</CardTitle>
         <CardDescription>
-          자금이 어디로 흐르는지 보여줍니다: 각 섹터 ETF의 S&amp;P 500 대비 수익률(상대 강도)과, 모멘텀·추세·시장 폭·RSI를
+          자금이 어디로 흐르는지 보여줍니다: 각 섹터 ETF의 {benchLabel} 대비 수익률(상대 강도)과, 모멘텀·추세·시장 폭·RSI를
           종합한 점수로 섹터 순위를 매깁니다 (표 참고).
         </CardDescription>
         <div className="flex flex-wrap gap-2 pt-2">
@@ -46,7 +46,7 @@ export function SectorSection({ sectors }: { sectors: SectorAnalysis[] }) {
       </CardHeader>
       <CardContent>
         {view === "chart" ? (
-          <SectorChart rows={rows} window={win.toUpperCase()} />
+          <SectorChart rows={rows} window={win.toUpperCase()} benchLabel={benchLabel} />
         ) : (
           <Table>
             <TableHeader>
@@ -58,7 +58,7 @@ export function SectorSection({ sectors }: { sectors: SectorAnalysis[] }) {
                 <TableHead className="text-right">1일</TableHead>
                 <TableHead className="text-right">1개월</TableHead>
                 <TableHead className="text-right">3개월</TableHead>
-                <TableHead className="text-right">S&amp;P 대비 3개월</TableHead>
+                <TableHead className="text-right">{benchLabel} 대비 3개월</TableHead>
                 <TableHead className="text-right">시장 폭</TableHead>
               </TableRow>
             </TableHeader>

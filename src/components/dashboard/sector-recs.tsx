@@ -1,3 +1,4 @@
+import { isKrxCode, primaryLabel } from "@/lib/markets";
 import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { SIGNAL_KO, type SectorAnalysis, type StockAnalysis } from "@/lib/analysis";
@@ -41,7 +42,7 @@ export function SectorRecs({ sectors, stocks }: { sectors: SectorAnalysis[]; sto
                     className="-mx-2 flex items-center justify-between rounded-md px-2 py-1 hover:bg-muted"
                   >
                     <span>
-                      <span className="font-mono font-medium">{b.symbol}</span>{" "}
+                      <span className={isKrxCode(b.symbol) ? "font-medium" : "font-mono font-medium"}>{primaryLabel(b)}</span>{" "}
                       <span className="text-xs text-muted-foreground">{SIGNAL_KO[b.signal]}</span>
                     </span>
                     <ScoreMeter score={b.score} />

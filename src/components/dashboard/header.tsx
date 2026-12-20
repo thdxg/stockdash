@@ -18,7 +18,7 @@ const REFRESH_LABEL = "데이터 새로고침";
 const THEME_LABEL = "테마 전환";
 
 
-export function Header() {
+export function Header({ marketSwitch }: { marketSwitch?: React.ReactNode }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [pending, start] = useTransition();
@@ -31,8 +31,9 @@ export function Header() {
         <Suspense fallback={<HeaderTitle pathname="" onBack={() => router.back()} />}>
           <HeaderTitleWithPath onBack={() => router.back()} />
         </Suspense>
+        <div className="ml-auto">{marketSwitch}</div>
         <form
-          className="relative ml-auto min-w-0 max-w-60 flex-1 sm:flex-none"
+          className="relative min-w-0 max-w-60 flex-1 sm:flex-none"
           onSubmit={(e) => {
             e.preventDefault();
             const sym = q.trim().toUpperCase();
@@ -58,6 +59,7 @@ export function Header() {
         <Button
           variant="ghost"
           size="icon-sm"
+          className="hidden md:inline-flex"
           aria-label={THEME_LABEL}
           onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
         >

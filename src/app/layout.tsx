@@ -6,6 +6,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/app-sidebar";
 import { BottomNav } from "@/components/bottom-nav";
 import { Header } from "@/components/dashboard/header";
+import { MarketSwitchSlot } from "@/components/market-switch-server";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-sans", subsets: ["latin"] });
@@ -36,7 +37,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             <SidebarProvider>
               <AppSidebar />
               <SidebarInset className="min-w-0">
-                <Header />
+                <Header marketSwitch={<MarketSwitchSlot />} />
                 <main className="mx-auto w-full max-w-[1400px] flex-1 px-3 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-4 sm:pt-6 md:pb-6">
                   {children}
                 </main>

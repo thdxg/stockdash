@@ -1,8 +1,10 @@
 # StockDash
 
-A one-page trading dashboard (Korean UI) built with Next.js 16 and shadcn/ui.
-It pulls a year of daily prices for ~90 symbols, analyzes trends, and
-recommends sectors and individual stocks.
+A trading dashboard web app (Korean UI) built with Next.js 16 and shadcn/ui,
+covering both the **US** and **Korean (KRX)** markets: switch with the 🇺🇸/🇰🇷
+toggle in the header (remembered in a cookie). For each market it pulls a year
+of daily prices for ~90 symbols, analyzes trends, and recommends sectors and
+individual stocks. Sidebar navigation on desktop, bottom tab bar on mobile.
 
 ## What's on the dashboard
 
@@ -41,7 +43,8 @@ These are mechanical trend signals, not financial advice.
 
 - Prices come from Yahoo Finance's public chart endpoint (`src/lib/market-data.ts`). It's free and needs no key, but it's unofficial and can be rate-limited or change. To switch to a keyed provider (Polygon, Finnhub, FMP, Tiingo, Alpha Vantage), reimplement `fetchHistory` with the same return shape.
 - The analysis is cached with `'use cache'` + `cacheLife('hours')`, so it reruns at most hourly. The **Refresh** button forces a rerun.
-- Edit the tracked universe in `src/lib/universe.ts`.
+- Edit the tracked universes in `src/lib/universe.ts` (US) and `src/lib/universe-kr.ts` (Korea). Korean stocks use Yahoo's KRX symbols (`005930.KS` for KOSPI, `.KQ` for KOSDAQ) with Korean display names.
+- Relative strength and the market regime use SPY (S&P 500) for the US and KODEX 200 (KOSPI 200) for Korea. Yahoo has no VKOSPI, so the Korean regime runs without a volatility input.
 
 ## Agent research notes (optional)
 
@@ -61,7 +64,7 @@ Format (`src/lib/insights.ts`):
 }
 ```
 
-`sectorId` values: `tech, comm, discretionary, staples, financials, health, industrials, energy, materials, utilities, realestate`.
+`sectorId` values are the `id`s in `src/lib/universe.ts` and `src/lib/universe-kr.ts`.
 On Vercel the filesystem is read-only at runtime, so the agent should commit the file to the repo, which triggers a redeploy.
 
 ## Develop

@@ -6,10 +6,10 @@ import { fmtPct } from "@/lib/format";
 
 type Row = { name: string; etf: string; rs: number; score: number };
 
-const config = { rs: { label: "S&P 500 대비" } } satisfies ChartConfig;
 
-/** Diverging bars: each sector's return relative to the S&P 500 over the chosen window. */
-export function SectorChart({ rows, window }: { rows: Row[]; window: string }) {
+/** Diverging bars: each sector's return relative to the market benchmark over the chosen window. */
+export function SectorChart({ rows, window, benchLabel }: { rows: Row[]; window: string; benchLabel: string }) {
+  const config = { rs: { label: `${benchLabel} 대비` } } satisfies ChartConfig;
   const windowKo = window === "1M" ? "1개월" : window === "3M" ? "3개월" : window;
   const data = [...rows].sort((a, b) => b.rs - a.rs);
   return (
@@ -30,7 +30,7 @@ export function SectorChart({ rows, window }: { rows: Row[]; window: string }) {
                   {r.name} <span className="font-mono text-muted-foreground">{r.etf}</span>
                 </div>
                 <div className="tabular-nums">
-                  S&P 500 대비 {fmtPct(r.rs)} ({windowKo})
+                  {benchLabel} 대비 {fmtPct(r.rs)} ({windowKo})
                 </div>
                 <div className="text-muted-foreground tabular-nums">섹터 점수 {r.score}/100</div>
               </div>

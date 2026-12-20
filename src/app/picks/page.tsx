@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { getSnapshot } from "@/lib/snapshot";
+import { getMarketId } from "@/lib/market-pref";
 import { TopPicks } from "@/components/dashboard/top-picks";
 import { Movers } from "@/components/dashboard/movers";
 import { AsOf, DataError, PageSkeleton, Section } from "@/components/dashboard/states";
@@ -15,7 +16,7 @@ export default function PicksPage() {
 }
 
 async function Picks() {
-  const snap = await getSnapshot();
+  const snap = await getSnapshot(await getMarketId());
   if (snap.stocks.length === 0) return <DataError snap={snap} />;
   const picks = snap.stocks.filter((s) => s.signal === "Strong Buy" || s.signal === "Buy").slice(0, 12);
   return (

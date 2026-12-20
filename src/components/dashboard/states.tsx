@@ -37,7 +37,7 @@ export function Section({
 export function AsOf({ snap }: { snap: Snapshot }) {
   return (
     <p className="text-xs text-muted-foreground sm:text-sm">
-      {fmtDateTime(snap.asOf)} 기준 · {snap.sectors.length}개 섹터 {snap.stocks.length}개 종목 · 매시간 갱신
+      {snap.marketId === "kr" ? "🇰🇷" : "🇺🇸"} {snap.marketLabel} 시장 · {fmtDateTime(snap.asOf)} 기준 · {snap.sectors.length}개 섹터 {snap.stocks.length}개 종목 · 매시간 갱신
       {snap.errors.length > 0 && (
         <span title={snap.errors.join("\n")}> · {snap.errors.length}개 종목 불러오기 실패</span>
       )}
