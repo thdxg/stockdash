@@ -54,7 +54,7 @@ export function DecisionCard({ detail }: { detail: StockDetail }) {
           <span>판단 순서 7단계 (확정 종가 기준)</span>
           <AssumptionTag version={detail.assumptions} />
         </CardDescription>
-        <CardTitle className="flex items-center gap-2 text-xl">
+        <CardTitle className="flex items-center gap-2 text-base">
           <DecisionBadge decision={d.decision} marketOverride={d.marketOverride} className="text-sm" />
         </CardTitle>
         <p className="text-sm">{d.summary}</p>

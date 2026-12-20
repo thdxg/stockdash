@@ -144,7 +144,7 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
           </select>
           <span className="ml-auto text-xs text-muted-foreground">{rows.length}개 표시</span>
         </div>
-        <div className="max-h-[560px] overflow-auto rounded-md border">
+        <div className="max-h-[calc(100dvh-15rem)] min-h-[420px] overflow-auto rounded-md border">
           <Table>
             <TableHeader className="sticky top-0 z-10 bg-card">
               <TableRow>

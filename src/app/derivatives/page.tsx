@@ -43,7 +43,7 @@ async function Derivatives() {
   }
 
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="space-y-4 sm:space-y-5">
       <p className="text-xs text-muted-foreground sm:text-sm">
         🇰🇷 코스피200 선물·옵션 · 수급 기준일 {snap.asOfDate}
         {snap.provisional ? " (장중 잠정)" : " (장 마감 후 집계)"} · {fmtDateTime(Math.floor(snap.generatedAt / 1000))} 조회 ·
@@ -60,7 +60,7 @@ async function Derivatives() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">외국인 순매수와 지수 (최근 {snap.rows.length}거래일)</CardTitle>
+          <CardTitle>외국인 순매수와 지수 (최근 {snap.rows.length}거래일)</CardTitle>
           <CardDescription>순매수 부호보다 지수의 가격 구조가 먼저입니다. 누적선으로 다음 날 순매수를 예측하지 않습니다.</CardDescription>
         </CardHeader>
         <CardContent>
@@ -101,7 +101,7 @@ async function Derivatives() {
 
 function DerivativesSkeleton() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <Skeleton className="h-4 w-72 max-w-full" />
       <div className="grid gap-4 md:grid-cols-2">
         <Skeleton className="h-64" />

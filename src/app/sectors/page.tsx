@@ -19,7 +19,7 @@ async function Sectors() {
   const snap = await getSnapshot(await getMarketId());
   if (snap.stocks.length === 0) return <DataError snap={snap} />;
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="space-y-4 sm:space-y-5">
       <AsOf snap={snap} />
       <SectorSection sectors={snap.sectors} benchLabel={snap.benchmarkLabel} />
       <Section title="추천 섹터" description="오늘 가장 강한 3개 섹터와 섹터별 최고 점수 종목">

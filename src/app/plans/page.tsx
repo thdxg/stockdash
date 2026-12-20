@@ -27,7 +27,7 @@ export const metadata = { title: "매매계획 · StockDash" };
 
 export default function PlansPage() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
           매수 전에 시장 → 시장 폭 → 업종 → RS → 이동평균 위치 → 손절·수량 → 실행 조건을 한 장에 남깁니다. 언제 사지 않는지도 계획입니다.

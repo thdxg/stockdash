@@ -25,7 +25,7 @@ async function Picks() {
     .sort((a, b) => a.decision.flags.length - b.decision.flags.length || b.score - a.score)
     .slice(0, 8);
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="space-y-4 sm:space-y-5">
       <AsOf snap={snap} />
       <Section
         title="매수 검토"

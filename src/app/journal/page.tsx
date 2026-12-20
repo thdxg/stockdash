@@ -20,7 +20,7 @@ export const metadata = { title: "매매일지 · StockDash" };
 
 export default function JournalPage() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
         청산(일부 청산 포함)한 거래가 자동으로 기록됩니다. 판단 당시의 계획과 실제 체결을 비교하고, 결과와 과정을 따로 평가합니다.
       </p>
@@ -70,7 +70,7 @@ async function Journal() {
   const dist = rDistribution(trades.map((t) => t.realizedR).filter((r): r is number => r != null));
 
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="space-y-4 sm:space-y-5">
       {small && (
         <p className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -160,7 +160,7 @@ function StatCard({ title, main, sub }: { title: string; main: React.ReactNode; 
     <Card size="sm">
       <CardContent className="space-y-1">
         <p className="text-xs text-muted-foreground">{title}</p>
-        <p className="text-xl font-semibold tabular-nums">{main}</p>
+        <p className="text-lg font-semibold num">{main}</p>
         {sub && <p className="text-[11px] leading-snug text-muted-foreground tabular-nums">{sub}</p>}
       </CardContent>
     </Card>
@@ -187,7 +187,7 @@ function ProcessMatrix({ trades }: { trades: Trade[] }) {
         {cells.map((c) => (
           <div key={c.k} className={cn("rounded-lg border p-2", c.k === "과정 위반 · 수익" && c.n > 0 && "border-amber-500/60 bg-amber-500/5")}>
             <p className="text-xs">{c.k}</p>
-            <p className="text-lg font-semibold tabular-nums">{c.n}</p>
+            <p className="text-base font-semibold num">{c.n}</p>
             <p className="text-[11px] text-muted-foreground">{c.note}</p>
           </div>
         ))}

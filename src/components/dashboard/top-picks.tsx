@@ -24,7 +24,7 @@ export function TopPicks({ stocks }: { stocks: StockAnalysis[] }) {
                 </span>
               </CardDescription>
               <CardTitle className="flex items-baseline justify-between gap-2">
-                <span className={isKrxCode(s.symbol) ? "truncate text-xl" : "font-mono text-xl"}>{primaryLabel(s)}</span>
+                <span className={isKrxCode(s.symbol) ? "truncate text-base" : "font-mono text-base"}>{primaryLabel(s)}</span>
                 <span className="flex items-center gap-1 text-base tabular-nums">
                   {s.provisional && <ProvisionalTag />}
                   {fmtPrice(s.price, priceDigits(s.currency))}

@@ -19,7 +19,7 @@ export function SectorRecs({ sectors, stocks }: { sectors: SectorAnalysis[]; sto
                 <span>업종 {s.rank}위 · {s.etf}</span>
                 <StanceBadge stance={s.stance} />
               </CardDescription>
-              <CardTitle className="flex items-center gap-2 text-lg">
+              <CardTitle className="flex items-center gap-2">
                 {s.name} <PositionBadge position={s.position} />
               </CardTitle>
             </CardHeader>

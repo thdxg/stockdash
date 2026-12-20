@@ -17,7 +17,7 @@ function BreadthCell({ name, b }: { name: string; b: BreadthValue }) {
   return (
     <div className="rounded-md border p-2">
       <div className="text-xs text-muted-foreground">{name}</div>
-      <div className="text-lg font-semibold tabular-nums">{b.value == null ? "—" : `${Math.round(b.value * 100)}%`}</div>
+      <div className="text-base font-semibold num">{b.value == null ? "—" : `${Math.round(b.value * 100)}%`}</div>
       <div
         className={cn(
           "text-xs tabular-nums",
@@ -56,7 +56,7 @@ export function RegimeCard({
           <span>1단계 · 시장 환경</span>
           <AssumptionTag />
         </CardDescription>
-        <CardTitle className="flex flex-wrap items-center gap-2 text-xl">
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           <StageBadge stage={regime.stage} className="text-sm" />
         </CardTitle>
       </CardHeader>
@@ -111,7 +111,7 @@ export function RegimeCard({
           </ul>
         )}
 
-        <div className="space-y-1 border-t pt-3">
+        <div className="space-y-1 border-t pt-3 text-[13px]">
           <p>
             <span className="text-muted-foreground">상위 업종: </span>
             {leaders.length ? leaders.join(", ") : "두드러진 업종 없음"}

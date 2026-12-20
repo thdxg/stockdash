@@ -56,7 +56,7 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
   const newest = Math.max(0, ...[...quotes.values()].map((q) => q.marketTime));
 
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="space-y-4 sm:space-y-5">
       <p className="text-xs text-muted-foreground sm:text-sm">
         보유 {positions.length}종목 · 시세 {newest ? fmtDateTime(newest) : "—"} 기준 (Yahoo Finance, 지연) · 롱(매수) 포지션 기준
       </p>
@@ -337,7 +337,7 @@ function PositionsTable({ rows }: { rows: PositionView[] }) {
 
 function PortfolioSkeleton() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-3">
         {[0, 1, 2].map((i) => (
           <Skeleton key={i} className="h-40" />

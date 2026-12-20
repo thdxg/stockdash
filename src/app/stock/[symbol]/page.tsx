@@ -25,7 +25,7 @@ const PART_LABEL: Record<keyof ScoreParts, string> = {
 
 export default function StockPage({ params }: PageProps<"/stock/[symbol]">) {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <Suspense
         fallback={
           <div className="space-y-4">
@@ -109,11 +109,11 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className={isKrxCode(a.symbol) ? "text-3xl font-semibold" : "font-mono text-3xl font-semibold"}>{primaryLabel(a)}</h1>
+            <h1 className={isKrxCode(a.symbol) ? "text-2xl font-semibold tracking-tight" : "font-mono text-2xl font-semibold tracking-tight"}>{primaryLabel(a)}</h1>
             <PositionBadge position={a.position} className="text-sm" />
             <DecisionBadge decision={a.decision.decision} marketOverride={a.decision.marketOverride} className="text-sm" />
             <WatchToggle symbol={a.symbol} name={a.name} />
@@ -124,7 +124,7 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
           </p>
         </div>
         <div className="text-right">
-          <div className="flex items-center justify-end gap-2 text-3xl font-semibold tabular-nums">
+          <div className="flex items-center justify-end gap-2 text-2xl font-semibold num">
             {a.provisional && <ProvisionalTag className="text-xs" />}
             {fmtPrice(a.price, d)} <span className="text-base text-muted-foreground">{detail.currency}</span>
           </div>

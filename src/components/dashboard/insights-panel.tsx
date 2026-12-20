@@ -54,7 +54,7 @@ export function InsightsPanel({
           {Number.isNaN(when.getTime()) ? insights.generatedAt : when.toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" })}
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4 text-sm">
+      <CardContent className="space-y-3 text-[13px] leading-relaxed max-h-[420px] overflow-y-auto lg:max-h-[520px]">
         <p>{insights.summary}</p>
         {!!insights.marketNotes?.length && (
           <ul className="list-disc space-y-1 pl-4 text-muted-foreground">

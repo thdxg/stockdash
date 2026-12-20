@@ -28,7 +28,7 @@ async function Home() {
   const blockedByMarket = snap.stocks.filter((s) => s.decision.marketOverride).length;
 
   return (
-    <div className="space-y-6 sm:space-y-8">
+    <div className="space-y-4 sm:space-y-5">
       <AsOf snap={snap} />
       <MarketOverview tiles={snap.market} />
       <div className="grid items-start gap-4 lg:grid-cols-2">

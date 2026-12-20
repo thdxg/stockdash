@@ -86,7 +86,7 @@ export function ForeignFlowCards({ snap }: { snap: DerivativesSnapshot }) {
         <Card key={title}>
           <CardHeader>
             <CardDescription>{title}</CardDescription>
-            <CardTitle className="flex items-baseline gap-2 text-2xl">
+            <CardTitle className="flex items-baseline gap-2 text-xl num">
               <Signed value={f?.latest} unit={unit} />
               {snap.provisional && <Badge variant="outline">장중 잠정</Badge>}
             </CardTitle>
@@ -130,7 +130,7 @@ export function InvestorTable({ title, flows, unit }: { title: string; flows: In
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-base">{title}</CardTitle>
+        <CardTitle>{title}</CardTitle>
         <CardDescription>단위 {unit} · 5일·20일 창은 고정 (기간을 바꿔가며 고르지 않음)</CardDescription>
       </CardHeader>
       <CardContent>
@@ -248,7 +248,7 @@ export function ReadingCard({ snap }: { snap: DerivativesSnapshot }) {
     <Card>
       <CardHeader>
         <CardDescription>파생·수급 확인서</CardDescription>
-        <CardTitle className="text-base">외국인 동향 읽기: 사실, 가설, 모르는 것</CardTitle>
+        <CardTitle>외국인 동향 읽기: 사실, 가설, 모르는 것</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         {blocks.map(({ icon: Icon, title, items, muted }) =>
@@ -291,7 +291,7 @@ export function SpotFuturesCard({ snap }: { snap: DerivativesSnapshot }) {
     <Card>
       <CardHeader>
         <CardDescription>① 현물지수 먼저, ② 선물은 그다음</CardDescription>
-        <CardTitle className="text-base">코스피200 현물과 선물</CardTitle>
+        <CardTitle>코스피200 현물과 선물</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         <div className="space-y-1.5">
@@ -385,7 +385,7 @@ export function ProgramBreadthCard({ snap }: { snap: DerivativesSnapshot }) {
     <Card>
       <CardHeader>
         <CardDescription>다른 종류의 정보 (중복 합산 금지)</CardDescription>
-        <CardTitle className="text-base">프로그램 매매 · 코스피 등락 종목</CardTitle>
+        <CardTitle>프로그램 매매 · 코스피 등락 종목</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 text-sm">
         <div className="space-y-1.5">

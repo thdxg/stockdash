@@ -337,7 +337,7 @@ function QtyBox({ label, qty, sub, active }: { label: string; qty: number | null
   return (
     <div className={cn("rounded-lg border p-2", active && "border-primary bg-primary/5")}>
       <p className="text-[11px] text-muted-foreground">{label}</p>
-      <p className={cn("text-lg tabular-nums", active ? "font-bold" : "font-medium")}>{qty == null ? "—" : fmtQty(qty)}</p>
+      <p className={cn("text-lg num", active ? "font-bold" : "font-medium")}>{qty == null ? "—" : fmtQty(qty)}</p>
       <p className="truncate text-[10px] text-muted-foreground tabular-nums">{sub}</p>
     </div>
   );

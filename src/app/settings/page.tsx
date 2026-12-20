@@ -12,7 +12,7 @@ export const metadata = { title: "설정 · StockDash" };
 
 export default function SettingsPage() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
         계좌 규모·위험 한도·거래 비용은 포지션 계산기, 매매계획, 포트폴리오 위험, 매매일지 통계에 공통으로 쓰입니다.
       </p>
@@ -30,7 +30,7 @@ async function SettingsContent() {
   const db = dbStatus();
   const auth = authMode();
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <SettingsForm settings={settings} saved={saved} />
       <Card>
         <CardHeader>

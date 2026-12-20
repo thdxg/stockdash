@@ -50,7 +50,7 @@ export async function ForeignSummary() {
             선물·옵션 분석 <ChevronRight className="size-4" />
           </Link>
         </CardDescription>
-        <CardTitle className="text-base">
+        <CardTitle>
           코스피200 {snap.k200?.position.code !== "na" ? snap.k200?.position.label.split(":")[0] : "위치 판정 불가"}
         </CardTitle>
       </CardHeader>
