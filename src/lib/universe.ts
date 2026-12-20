@@ -16,6 +16,11 @@ export type MarketConfig = {
   currency: "USD" | "KRW";
   benchmark: string; // liquid ETF used for relative strength and regime
   benchmarkLabel: string; // shown in text, e.g. "S&P 500"
+  /**
+   * Benchmarks for sub-markets judged separately (ch10: 코스피·코스닥을 따로 판단).
+   * A stock whose symbol ends with `suffix` is compared against this one instead.
+   */
+  subBenchmarks?: { suffix: string; symbol: string; label: string }[];
   volatility?: string; // volatility index symbol, if Yahoo has one
   tickers: MarketTicker[];
   sectors: Sector[];
@@ -111,7 +116,7 @@ export const US: MarketConfig = {
   label: "미국",
   currency: "USD",
   benchmark: "SPY",
-  benchmarkLabel: "S&P 500",
+  benchmarkLabel: "S&P 500 (SPY ETF)",
   volatility: "^VIX",
   tickers: US_TICKERS,
   sectors: US_SECTORS,

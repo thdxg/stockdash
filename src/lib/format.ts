@@ -8,6 +8,12 @@ export function fmtPct(n: number | null | undefined, digits = 1, signed = true) 
   return `${signed && n > 0 ? "+" : ""}${s}%`;
 }
 
+/** A difference of two percentages, in percentage points (e.g. excess return): 0.052 → "+5.2%p". */
+export function fmtPp(n: number | null | undefined, digits = 1) {
+  if (n == null || !Number.isFinite(n)) return "—";
+  return `${n > 0 ? "+" : ""}${(n * 100).toFixed(digits)}%p`;
+}
+
 export function fmtNum(n: number | null | undefined, digits = 1) {
   if (n == null || !Number.isFinite(n)) return "—";
   return n.toFixed(digits);

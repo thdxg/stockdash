@@ -19,7 +19,69 @@ export type History = {
   price: number;
   marketTime: number;
   bars: Bar[];
+  /**
+   * True when the exchange session is open right now and the last bar is
+   * today's: that bar is "장중 잠정" (not a confirmed daily close). Signals
+   * must be computed on `bars` without it (see `confirmedBars`).
+   */
+  provisional: boolean;
 };
+
+// ------------------------------------------------------------ sessions
+
+type Session = { tz: string; open: number; close: number }; // minutes after local midnight
+
+/** Regular sessions. Holidays are not modeled: on a holiday there is no bar for today. */
+const SESSIONS = {
+  us: { tz: "America/New_York", open: 9 * 60 + 30, close: 16 * 60 },
+  kr: { tz: "Asia/Seoul", open: 9 * 60, close: 15 * 60 + 30 },
+} satisfies Record<string, Session>;
+
+/** Which regular session a Yahoo symbol trades in; null for 24h instruments (FX, crypto, futures). */
+export function sessionFor(symbol: string): Session | null {
+  if (/\.(KS|KQ)$/i.test(symbol) || /^\^(KS|KQ)/i.test(symbol)) return SESSIONS.kr;
+  if (/=X$|=F$|-USD$|-KRW$/i.test(symbol)) return null;
+  return SESSIONS.us;
+}
+
+function localParts(date: Date, tz: string) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return {
+    day: `${get("year")}-${get("month")}-${get("day")}`,
+    weekday: get("weekday"),
+    minutes: Number(get("hour")) * 60 + Number(get("minute")),
+  };
+}
+
+/** Is the regular session open at `now`? (Weekdays only; holidays not modeled.) */
+export function isSessionOpen(session: Session, now = new Date()): boolean {
+  const p = localParts(now, session.tz);
+  if (p.weekday === "Sat" || p.weekday === "Sun") return false;
+  return p.minutes >= session.open && p.minutes < session.close;
+}
+
+/** Last bar is provisional when the session is open and the bar belongs to today. */
+export function isProvisional(symbol: string, bars: Bar[], now = new Date()): boolean {
+  const session = sessionFor(symbol);
+  const last = bars.at(-1);
+  if (!session || !last || !isSessionOpen(session, now)) return false;
+  return localParts(new Date(last.t * 1000), session.tz).day === localParts(now, session.tz).day;
+}
+
+/** Bars with a provisional intraday bar removed: what signals are computed on. */
+export function confirmedBars(h: Pick<History, "bars" | "provisional">): Bar[] {
+  return h.provisional ? h.bars.slice(0, -1) : h.bars;
+}
 
 type YahooChart = {
   chart: {
@@ -49,7 +111,7 @@ type YahooChart = {
   };
 };
 
-export async function fetchHistory(symbol: string, range = "1y"): Promise<History> {
+export async function fetchHistory(symbol: string, range = "2y"): Promise<History> {
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(
     symbol,
   )}?range=${range}&interval=1d&includePrePost=false`;
@@ -87,6 +149,7 @@ export async function fetchHistory(symbol: string, range = "1y"): Promise<Histor
     price: m.regularMarketPrice ?? bars[bars.length - 1].c,
     marketTime: m.regularMarketTime ?? bars[bars.length - 1].t,
     bars,
+    provisional: isProvisional(m.symbol, bars),
   };
 }
 

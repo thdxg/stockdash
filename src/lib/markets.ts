@@ -34,3 +34,9 @@ export function primaryLabel(s: { symbol: string; name: string }) {
 export function secondaryLabel(s: { symbol: string; name: string }) {
   return isKrxCode(s.symbol) ? s.symbol.replace(/\.(KS|KQ)$/i, "") : s.name;
 }
+
+/** The benchmark a symbol is judged against (KOSDAQ stocks → 코스닥 지수, others → the market benchmark). */
+export function benchmarkFor(market: MarketConfig, symbol: string): { symbol: string; label: string } {
+  const sub = market.subBenchmarks?.find((b) => symbol.toUpperCase().endsWith(b.suffix));
+  return sub ? { symbol: sub.symbol, label: sub.label } : { symbol: market.benchmark, label: market.benchmarkLabel };
+}
