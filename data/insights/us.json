@@ -1,0 +1,176 @@
+{
+  "generatedAt": "2026-12-20T20:00:00+09:00",
+  "summary": "지난주(12/14~18) 미국 증시는 한 달간의 급락 뒤 반등해 S&P 500이 3.3%, 나스닥이 5.5% 올랐고, 나스닥은 조정 구간에서 벗어났습니다. 다만 S&P 500은 여전히 200일선(약 7,377) 아래에 있고, 12월 9일 연준의 금리 인상(4.00~4.25%)과 10년물 금리 약 4.98%가 부담이라 모델이 보는 리스크오프 판단과 맞닿아 있습니다. 이번 주는 성탄 연휴로 거래일이 짧고, 12/23 PCE·3분기 GDP 확정치가 1월 추가 인상 확률(약 85%)을 가늠할 핵심 지표입니다.",
+  "marketNotes": [
+    "연준은 12/9 기준금리를 25bp 올려 4.00~4.25%로 만장일치 결정, 2027년 추가 인상을 시사했습니다. 윌리엄스 뉴욕 연은 총재도 18일 AI발 수요가 '다소 더 높은 금리'를 의미한다고 언급했습니다.",
+    "CME FedWatch 기준 1월 FOMC(1/26~27) 추가 인상 확률은 약 85%로, 금리 부담이 이어지고 있습니다.",
+    "주간 반등은 반도체(필라델피아 반도체지수 +11.2%)가 주도했지만, 마이크론은 보수적 가이던스로 18일 약 6% 하락했습니다.",
+    "11월 소매판매는 보합, 주택착공·허가는 감소한 반면 미시간대 소비자심리는 10개월 만에 최고치로 지표가 엇갈렸습니다.",
+    "S&P 500은 기록 고점 대비 약 9% 아래에서 반등 중이며, 200일선 회복 여부가 단기 추세의 분기점입니다."
+  ],
+  "sectors": [
+    {
+      "sectorId": "realestate",
+      "view": "neutral",
+      "note": "모델은 1위(비중확대)지만, 연준 인상과 10년물 약 4.98%는 리츠에 역풍입니다. 18일 반등장에서도 부동산 섹터는 소폭 상승에 그쳐 뉴스 측면에서는 중립으로 봅니다."
+    },
+    {
+      "sectorId": "comm",
+      "view": "bullish",
+      "note": "META가 AI 인프라 확충 소식으로 17일 4.2% 올랐고, Disney는 '어벤져스: 둠스데이' 개봉(12/18) 흥행 기대가 큽니다. 모델의 비중확대 판단과 같은 방향입니다."
+    },
+    {
+      "sectorId": "discretionary",
+      "view": "neutral",
+      "note": "18일 임의소비재 섹터가 +2.1%로 상승을 주도했지만, Nike는 실적 부진으로 약 6% 급락했습니다. 종목별 차별화가 커 모델(비중확대)보다는 신중하게 봅니다."
+    }
+  ],
+  "stocks": [
+    {
+      "symbol": "AMT",
+      "sentiment": "neutral",
+      "note": "12/4 주당 $1.79 분기 배당을 결의하고 Kenneth Frank를 신임 이사회 의장으로 선임했습니다. 회사 고유 악재는 없지만 고금리는 리츠 밸류에이션에 부담입니다.",
+      "catalysts": [
+        "12/29 배당 기준일 (지급 2027/2/1)",
+        "금리·10년물 국채 금리 흐름"
+      ]
+    },
+    {
+      "symbol": "TMO",
+      "sentiment": "bearish",
+      "note": "12/10 바이오제약 고객의 설비투자 축소, 연구 예산 제약, 중국 수요 둔화 우려로 3.4% 하락했고 CEO의 약 700만 달러 지분 매도도 부담입니다. 모델 점수(92)와 달리 뉴스 흐름은 부정적입니다.",
+      "catalysts": [
+        "12/31 Michael Shafer EVP 은퇴 (후임 미정)",
+        "바이오제약 고객 2027년 예산 신호"
+      ]
+    },
+    {
+      "symbol": "DIS",
+      "sentiment": "bullish",
+      "note": "12/18 개봉한 '어벤져스: 둠스데이'가 올해 최고 흥행작 후보로 꼽히며 개봉 첫 주말 성적에 관심이 쏠립니다. 주가는 2026년 들어 12월 초까지 약 12% 올랐습니다.",
+      "catalysts": [
+        "12/21 전후 '어벤져스: 둠스데이' 개봉 주말 흥행 집계",
+        "12/25 Disney+ NBA 크리스마스 중계 'Dunk the Halls'"
+      ]
+    },
+    {
+      "symbol": "AMZN",
+      "sentiment": "neutral",
+      "note": "17일 약 4% 올랐지만 개별 호재보다는 시장 전반의 기술주 반등 영향이었습니다. 금리 상승과 AI 투자 부담 속에 방향성은 시장 흐름에 좌우될 전망입니다.",
+      "catalysts": [
+        "12/23 PCE·GDP 발표에 따른 기술주 금리 민감도"
+      ]
+    },
+    {
+      "symbol": "META",
+      "sentiment": "bullish",
+      "note": "연간 데이터센터 컴퓨팅 목표를 조기 달성했다고 밝히며 17일 4.2% 상승했고, 여러 증권사가 인터넷 최선호주로 꼽았습니다. 다만 대규모 AI 투자로 잉여현금흐름이 마이너스이고 EU·영국 규제 리스크가 남아 있습니다.",
+      "catalysts": [
+        "영국 CMA의 WhatsApp AI 관련 조사",
+        "EU 디지털서비스법(DSA) 심사"
+      ]
+    },
+    {
+      "symbol": "NKE",
+      "sentiment": "bearish",
+      "note": "12/17 발표한 2분기 매출이 11% 감소한 110억 달러로 예상을 밑돌았고 중화권 매출은 29% 급감했습니다. 연간 가이던스(매출 한 자릿수 후반 감소)는 유지했지만 주가는 18일 약 6% 하락해 모델의 약세 판단과 일치합니다.",
+      "catalysts": [
+        "중국 매출 회복 여부",
+        "연간 가이던스 유지 여부"
+      ]
+    }
+  ],
+  "events": [
+    {
+      "date": "2026-12-21",
+      "title": "나스닥100 정기 변경·S&P 500 분기 리밸런싱 적용 (CoreWeave 제외 등)"
+    },
+    {
+      "date": "2026-12-22",
+      "title": "컨퍼런스보드 12월 소비자신뢰지수, Paychex·KB Home 실적",
+      "symbols": [
+        "PAYX",
+        "KBH"
+      ]
+    },
+    {
+      "date": "2026-12-23",
+      "title": "11월 PCE 물가·개인소득/지출, 3분기 GDP 확정치, 11월 내구재 주문, 신규주택판매"
+    },
+    {
+      "date": "2026-12-24",
+      "title": "크리스마스 이브 — 미국 증시 오후 1시(ET) 조기 폐장"
+    },
+    {
+      "date": "2026-12-25",
+      "title": "크리스마스 — 미국 증시 휴장 (Disney+ NBA 중계)",
+      "symbols": [
+        "DIS"
+      ]
+    },
+    {
+      "date": "2026-12-29",
+      "title": "American Tower 배당 기준일",
+      "symbols": [
+        "AMT"
+      ]
+    },
+    {
+      "date": "2026-12-31",
+      "title": "Thermo Fisher EVP Michael Shafer 은퇴",
+      "symbols": [
+        "TMO"
+      ]
+    },
+    {
+      "date": "2027-01-01",
+      "title": "신정 — 미국 증시 휴장"
+    },
+    {
+      "date": "2027-01-08",
+      "title": "12월 고용보고서(비농업 고용) 발표"
+    }
+  ],
+  "sources": [
+    {
+      "title": "Williams Says Somewhat Higher Rates Needed as AI Delivers the Demand Before the Supply",
+      "url": "https://pro.thestreet.com/stock-market-today/williams-says-somewhat-higher-rates-needed-as-ai-delivers-the-demand-before-the-supply"
+    },
+    {
+      "title": "Federal Reserve press release, December 9, 2026",
+      "url": "https://federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm"
+    },
+    {
+      "title": "Glancing back at a busy week of market data",
+      "url": "https://finviz.com/news/435275/glancing-back-at-a-busy-week-of-market-data"
+    },
+    {
+      "title": "The Week Ahead: Final US Q3 GDP and November PCE Due on Same Day, Nasdaq 100 Index Rebalancing, US Stocks Early Close for Christmas Week",
+      "url": "https://www.hkmoneyclub.com/en/2026/12/20/the-week-ahead-final-us-q3-gdp-and-november-pce-due-on-same-day-nasdaq-100-index-rebalancing-us-stocks-early-close-for-christmas-week/"
+    },
+    {
+      "title": "BLS release schedule, January 2027",
+      "url": "https://www.bls.gov/schedule/2027/01_sched_list.htm"
+    },
+    {
+      "title": "Market movers: META (2026-12-17)",
+      "url": "https://www.tradingkey.com/news/market-movers/262353238-market-movers-meta-20261217"
+    },
+    {
+      "title": "Market movers: TMO (2026-12-10)",
+      "url": "https://www.tradingkey.com/news/market-movers/262344581-market-movers-tmo-20261210"
+    },
+    {
+      "title": "American Tower Corporation Announces Board Leadership Transition and Declares Quarterly Distribution",
+      "url": "https://finviz.com/news/430198/american-tower-corporation-announces-board-leadership-transition-and-declares-quarterly-distribution"
+    },
+    {
+      "title": "Nike misses Q2 estimates as revenue falls 11% to $11.0B and Greater China drops 29%",
+      "url": "https://stockanalysis.com/news/nke-q2-fy2027-earnings-miss/"
+    },
+    {
+      "title": "2 Dates for Disney Investors to Circle in December",
+      "url": "https://www.mitrade.com/insights/news/live-news/article-8-2285757-20261130"
+    }
+  ]
+}

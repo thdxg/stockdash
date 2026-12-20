@@ -18,7 +18,8 @@ export default function HomePage() {
 }
 
 async function Home() {
-  const [snap, insights] = await Promise.all([getSnapshot(await getMarketId()), getInsights()]);
+  const marketId = await getMarketId();
+  const [snap, insights] = await Promise.all([getSnapshot(marketId), getInsights(marketId)]);
   if (snap.stocks.length === 0) return <DataError snap={snap} />;
   const picks = snap.stocks.filter((s) => s.signal === "Strong Buy" || s.signal === "Buy").slice(0, 4);
 
@@ -28,7 +29,11 @@ async function Home() {
       <MarketOverview tiles={snap.market} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <RegimeCard regime={snap.regime} sectors={snap.sectors} stocks={snap.stocks} />
-        <InsightsPanel insights={insights} />
+        <InsightsPanel
+          insights={insights}
+          sectorNames={Object.fromEntries(snap.sectors.map((s) => [s.id, s.name]))}
+          stockNames={Object.fromEntries(snap.stocks.map((s) => [s.symbol, s.name]))}
+        />
       </div>
       <Section title="오늘의 추천 종목" description="추세 점수 상위 매수 신호 종목" href="/picks">
         {picks.length ? (

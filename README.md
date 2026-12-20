@@ -48,7 +48,7 @@ These are mechanical trend signals, not financial advice.
 
 ## Agent research notes (optional)
 
-The dashboard reads `data/insights.json` if it exists and shows it in the research notes panel. The numbers never depend on it.
+The dashboard reads `data/insights/us.json` and `data/insights/kr.json` (one per market) if they exist and shows them in the research notes panel on the home tab. The numbers never depend on them.
 A scheduled Claude task (or any script) can write this file, for example after agents research news, earnings dates and sector catalysts.
 Format (`src/lib/insights.ts`):
 
@@ -65,7 +65,7 @@ Format (`src/lib/insights.ts`):
 ```
 
 `sectorId` values are the `id`s in `src/lib/universe.ts` and `src/lib/universe-kr.ts`.
-On Vercel the filesystem is read-only at runtime, so the agent should commit the file to the repo, which triggers a redeploy.
+On Vercel the filesystem is read-only at runtime, so the agent should commit the files to the repo, which triggers a redeploy (`next.config.ts` bundles `data/insights/` with the server).
 
 ## Develop
 

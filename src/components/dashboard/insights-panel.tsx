@@ -1,8 +1,10 @@
+import Link from "next/link";
 import { Bot, CalendarDays, ExternalLink } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import type { Insights, Sentiment } from "@/lib/insights";
 import { cn } from "@/lib/utils";
+import { isKrxCode, primaryLabel } from "@/lib/markets";
 
 const tone: Record<Sentiment, string> = {
   bullish: "bg-up/15 text-up",
@@ -16,7 +18,15 @@ const SENTIMENT_KO: Record<Sentiment, string> = {
   bearish: "약세",
 };
 
-export function InsightsPanel({ insights }: { insights: Insights | null }) {
+export function InsightsPanel({
+  insights,
+  sectorNames = {},
+  stockNames = {},
+}: {
+  insights: Insights | null;
+  sectorNames?: Record<string, string>;
+  stockNames?: Record<string, string>;
+}) {
   if (!insights) {
     return (
       <Card className="border-dashed">
@@ -25,7 +35,7 @@ export function InsightsPanel({ insights }: { insights: Insights | null }) {
             <Bot className="size-4" /> 리서치 노트
           </CardTitle>
           <CardDescription>
-            아직 에이전트 리서치가 없습니다. 에이전트 실행이 <code className="font-mono">data/insights.json</code>을 작성하면
+            아직 에이전트 리서치가 없습니다. 에이전트 실행이 <code className="font-mono">data/insights/</code>을 작성하면
             뉴스, 주가 촉매, 섹터 노트가 여기에 함께 표시됩니다.
           </CardDescription>
         </CardHeader>
@@ -53,12 +63,31 @@ export function InsightsPanel({ insights }: { insights: Insights | null }) {
             ))}
           </ul>
         )}
+        {!!insights.sectors?.length && (
+          <div className="space-y-1.5">
+            {insights.sectors.map((sec) => (
+              <div key={sec.sectorId} className="flex items-start gap-2">
+                <Badge variant="outline" className={cn("shrink-0 border-transparent", tone[sec.view])}>
+                  {sectorNames[sec.sectorId] ?? sec.sectorId}
+                </Badge>
+                <span className="text-muted-foreground">{sec.note}</span>
+              </div>
+            ))}
+          </div>
+        )}
         {!!insights.stocks?.length && (
           <div className="space-y-2">
             {insights.stocks.map((s) => (
               <div key={s.symbol} className="rounded-md border p-2">
                 <div className="flex items-center gap-2">
-                  <span className="font-mono font-medium">{s.symbol}</span>
+                  {(() => {
+                    const label = { symbol: s.symbol, name: stockNames[s.symbol] ?? s.symbol };
+                    return (
+                      <Link href={`/stock/${encodeURIComponent(s.symbol)}`} className="hover:underline">
+                        <span className={isKrxCode(s.symbol) ? "font-medium" : "font-mono font-medium"}>{primaryLabel(label)}</span>
+                      </Link>
+                    );
+                  })()}
                   <Badge variant="outline" className={cn("border-transparent capitalize", tone[s.sentiment])}>
                     {SENTIMENT_KO[s.sentiment] ?? s.sentiment}
                   </Badge>

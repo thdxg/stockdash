@@ -1,10 +1,12 @@
 // Optional qualitative layer written by an agent workflow (news, catalysts,
-// macro notes). The dashboard reads `data/insights.json` when it exists; the
-// quantitative scores never depend on it. See README for the format.
+// macro notes), shown when the file exists. The quantitative scores never
+// depend on it. One file per market:
+// data/insights/us.json and data/insights/kr.json. See README for the format.
 
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { cacheLife, cacheTag } from "next/cache";
+import type { MarketId } from "./universe";
 
 export type Sentiment = "bullish" | "neutral" | "bearish";
 
@@ -23,12 +25,12 @@ function isInsights(x: unknown): x is Insights {
   return !!o && typeof o.generatedAt === "string" && typeof o.summary === "string";
 }
 
-export async function getInsights(): Promise<Insights | null> {
+export async function getInsights(marketId: MarketId): Promise<Insights | null> {
   "use cache";
   cacheLife("minutes");
   cacheTag("insights");
   try {
-    const raw = await readFile(path.join(process.cwd(), "data", "insights.json"), "utf8");
+    const raw = await readFile(path.join(process.cwd(), "data", "insights", `${marketId}.json`), "utf8");
     const parsed: unknown = JSON.parse(raw);
     return isInsights(parsed) ? parsed : null;
   } catch {
