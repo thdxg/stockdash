@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -128,6 +128,43 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
          PRIMARY KEY (trade_date, market, symbol)
        )`,
       `CREATE INDEX IF NOT EXISTS decision_snapshots_market_date_idx ON decision_snapshots (market, trade_date)`,
+    ],
+  },
+  {
+    version: 3,
+    statements: [
+      // Accounts: rows from before accounts existed belong to the system-trading pilot account.
+      `ALTER TABLE plans ADD COLUMN IF NOT EXISTS account_id text NOT NULL DEFAULT 'general-system'`,
+      `ALTER TABLE positions ADD COLUMN IF NOT EXISTS account_id text NOT NULL DEFAULT 'general-system'`,
+      `ALTER TABLE trades ADD COLUMN IF NOT EXISTS account_id text NOT NULL DEFAULT 'general-system'`,
+      `CREATE INDEX IF NOT EXISTS trades_account_idx ON trades (account_id)`,
+      // IRP products the owner may buy, with the manually entered holding (qty, or value for unlisted products).
+      `CREATE TABLE IF NOT EXISTS irp_products (
+         id text PRIMARY KEY,
+         symbol text,
+         name text NOT NULL,
+         asset_class text NOT NULL,
+         risk_class text NOT NULL CHECK (risk_class IN ('risk', 'safe')),
+         qty double precision NOT NULL DEFAULT 0,
+         manual_value double precision,
+         note text NOT NULL DEFAULT '',
+         created_at timestamptz NOT NULL DEFAULT now(),
+         updated_at timestamptz NOT NULL DEFAULT now()
+       )`,
+      // Split-investment plans: total, rounds, interval; executed rounds are appended to `executions`.
+      `CREATE TABLE IF NOT EXISTS irp_dca_plans (
+         id text PRIMARY KEY,
+         name text NOT NULL,
+         total_amount double precision NOT NULL,
+         rounds integer NOT NULL,
+         start_date text NOT NULL,
+         interval text NOT NULL,
+         executions jsonb NOT NULL DEFAULT '[]'::jsonb,
+         note text NOT NULL DEFAULT '',
+         status text NOT NULL DEFAULT 'active',
+         created_at timestamptz NOT NULL DEFAULT now(),
+         updated_at timestamptz NOT NULL DEFAULT now()
+       )`,
     ],
   },
 ];

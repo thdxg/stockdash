@@ -15,7 +15,21 @@ import { PrivateGate } from "@/components/portfolio/private-gate";
 import { getSettings, hasSettings, listPositions, listWatch } from "@/lib/portfolio-store";
 import { getQuote, getQuotes } from "@/lib/portfolio-market";
 import { type AccountSummary, type PositionView, summarize, viewPosition } from "@/lib/portfolio-view";
-import { MARKET_CURRENCY, type Settings, marketOf, normalizeSymbol } from "@/lib/portfolio-types";
+import {
+  ACCOUNT_IDS,
+  ACCOUNT_LABEL,
+  type AccountId,
+  DEFAULT_ACCOUNT,
+  MARKET_CURRENCY,
+  type Settings,
+  accountSupports,
+  balanceOf,
+  isAccountId,
+  marketOf,
+  netWorthKrw,
+  normalizeSymbol,
+} from "@/lib/portfolio-types";
+import { irpLiveValue } from "@/lib/irp/state";
 import { fmtDateTime } from "@/lib/format";
 import { AddPositionDialog, CloseDialog, DeletePositionButton, StopDialog } from "./position-dialogs";
 import { WatchlistPanel, type WatchRow } from "./watchlist-panel";
@@ -36,13 +50,29 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
   const sp = await searchParams;
   const calcRaw = Array.isArray(sp.calc) ? sp.calc[0] : sp.calc;
   const calcSymbol = calcRaw ? normalizeSymbol(calcRaw) : null;
-  const [settings, saved, positions, watch] = await Promise.all([getSettings(), hasSettings(), listPositions("open"), listWatch()]);
+  const acctRaw = Array.isArray(sp.acct) ? sp.acct[0] : sp.acct;
+  const calcAccount: AccountId = isAccountId(acctRaw) ? acctRaw : DEFAULT_ACCOUNT;
+  const [settings, saved, positions, watch, irpLive] = await Promise.all([
+    getSettings(),
+    hasSettings(),
+    listPositions("open"),
+    listWatch(),
+    irpLiveValue().catch(() => null),
+  ]);
   const [quotes, calcQuote] = await Promise.all([
     getQuotes([...positions.map((p) => p.symbol), ...watch.map((w) => w.symbol)]),
     calcSymbol ? getQuote(calcSymbol) : Promise.resolve(null),
   ]);
   const rows = positions.map((p) => viewPosition(p, quotes.get(p.symbol), settings));
-  const accounts = (["kr", "us"] as const).map((m) => summarize(m, MARKET_CURRENCY[m], rows, settings));
+  // One card per account and currency that has a balance or a position.
+  const accounts = ACCOUNT_IDS.flatMap((id) =>
+    (["kr", "us"] as const)
+      .filter((m) => accountSupports(id, m))
+      .map((m) => summarize(id, m, MARKET_CURRENCY[m], rows, settings))
+      // IRP is valued on /irp (holdings × price); show its trade card only when it holds trade positions.
+      .filter((a) => (a.account === "irp" ? a.positions > 0 : a.equity > 0 || a.cash > 0 || a.positions > 0)),
+  );
+  const worth = netWorthKrw(settings, irpLive);
   const watchRows: WatchRow[] = watch.map((w) => {
     const q = quotes.get(w.symbol);
     return {
@@ -72,8 +102,9 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
       )}
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <NetWorthCard worth={worth} settings={settings} irpLive={irpLive} />
         {accounts.map((a) => (
-          <AccountCard key={a.market} a={a} />
+          <AccountCard key={`${a.account}-${a.market}`} a={a} />
         ))}
         <TotalCard accounts={accounts} settings={settings} />
       </div>
@@ -109,7 +140,7 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
               currency={calcQuote.currency}
               atr={calcQuote.atr}
               suggestedStops={calcQuote.suggestedStops}
-              settings={calcSettings(settings, calcSymbol)}
+              settings={calcSettings(settings, calcSymbol, calcAccount)}
             />
           ) : (
             <Card>
@@ -122,6 +153,13 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
                     className="h-8 w-60 rounded-lg border border-input bg-transparent px-2.5 text-sm"
                     required
                   />
+                  <select name="acct" defaultValue={calcAccount} className="h-8 rounded-lg border border-input bg-transparent px-2 text-sm" aria-label="계좌">
+                    {ACCOUNT_IDS.map((id) => (
+                      <option key={id} value={id}>
+                        {ACCOUNT_LABEL[id]}
+                      </option>
+                    ))}
+                  </select>
                   <button type="submit" className="h-8 rounded-lg bg-primary px-3 text-sm text-primary-foreground">
                     계산기 열기
                   </button>
@@ -143,20 +181,53 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
   );
 }
 
-function calcSettings(s: Settings, symbol: string) {
+function calcSettings(s: Settings, symbol: string, account: AccountId) {
   const market = marketOf(symbol);
+  const acct = accountSupports(account, market) ? account : DEFAULT_ACCOUNT;
+  const b = balanceOf(s, acct, market);
+  const rules = s.accounts[acct].rules;
   return {
+    account: acct,
     market,
     currency: MARKET_CURRENCY[market],
-    equity: s.accounts[market].equity,
-    cash: s.accounts[market].cash,
-    riskPerTradePct: s.riskPerTradePct,
-    maxPositionWeightPct: s.maxPositionWeightPct,
-    maxStopDistancePct: s.maxStopDistancePct,
+    equity: b.equity,
+    cash: b.cash,
+    riskPerTradePct: rules.riskPerTradePct,
+    maxPositionWeightPct: rules.maxPositionWeightPct,
+    maxStopDistancePct: rules.maxStopDistancePct,
     atrMultiple: s.atrMultiple,
     fractional: market === "us" && s.fractionalUs,
     costs: s.costs[market],
   };
+}
+
+function NetWorthCard({ worth, settings, irpLive }: { worth: ReturnType<typeof netWorthKrw>; settings: Settings; irpLive: number | null }) {
+  return (
+    <Card size="sm" className="md:col-span-2 xl:col-span-3">
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-baseline justify-between gap-2">
+          <span>통합 순자산 (원화 환산)</span>
+          <span className="text-lg tabular-nums">{fmtMoney(worth.total, "KRW")}</span>
+        </CardTitle>
+        <CardDescription>
+          달러 잔고 × 설정 환율 {settings.fxUsdKrw.toLocaleString("ko-KR")}원/$ · IRP는 {irpLive != null ? "보유 상품 시세 + 현금" : "설정의 평가금액"} 기준 · 참고용
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <dl className="grid grid-cols-3 gap-2 text-sm">
+          {ACCOUNT_IDS.map((id) => (
+            <div key={id}>
+              <dt className="text-[11px] text-muted-foreground">{ACCOUNT_LABEL[id]}</dt>
+              <dd className="tabular-nums">
+                {fmtMoney(worth.byAccount[id], "KRW")}
+                {worth.total > 0 && <span className="ml-1 text-xs text-muted-foreground">{fmtP((worth.byAccount[id] / worth.total) * 100, 1)}</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </CardContent>
+    </Card>
+  );
 }
 
 function AccountCard({ a }: { a: AccountSummary }) {
@@ -165,7 +236,9 @@ function AccountCard({ a }: { a: AccountSummary }) {
     <Card size="sm">
       <CardHeader>
         <CardTitle className="flex items-center justify-between">
-          <span>{a.market === "kr" ? "🇰🇷 한국 계좌" : "🇺🇸 미국 계좌"}</span>
+          <span>
+            {ACCOUNT_LABEL[a.account]} · {a.market === "kr" ? "🇰🇷 원화" : "🇺🇸 달러"}
+          </span>
           <span className="text-xs font-normal text-muted-foreground">{a.positions}종목</span>
         </CardTitle>
         <CardDescription className="tabular-nums">
@@ -210,7 +283,7 @@ function TotalCard({ accounts, settings }: { accounts: AccountSummary[]; setting
   return (
     <Card size="sm" className="md:col-span-2 xl:col-span-1">
       <CardHeader>
-        <CardTitle>합산 (원화 환산)</CardTitle>
+        <CardTitle>매매 계좌 합산 (원화 환산)</CardTitle>
         <CardDescription>환율 {fx.toLocaleString("ko-KR")}원/$ (설정에서 수동 입력) · 참고용</CardDescription>
       </CardHeader>
       <CardContent>
@@ -275,7 +348,7 @@ function PositionsTable({ rows }: { rows: PositionView[] }) {
                     {r.p.name || r.p.symbol}
                   </Link>
                   <div className="text-[11px] text-muted-foreground">
-                    {r.p.symbol} · {r.p.entryDate}
+                    {ACCOUNT_LABEL[r.p.accountId]} · {r.p.symbol} · {r.p.entryDate}
                     {r.p.strategy && ` · ${r.p.strategy}`}
                   </div>
                   {r.p.planId && r.p.notes && (

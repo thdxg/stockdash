@@ -12,13 +12,22 @@ import { fmtMoney, fmtPx, fmtQty, fmtR, tone } from "@/components/portfolio/fmt"
 import { PrivateGate } from "@/components/portfolio/private-gate";
 import { getSettings, listTrades } from "@/lib/portfolio-store";
 import { journalStats, maxDrawdown, rDistribution, recoveryNeeded } from "@/lib/risk";
-import { RULE_FLAG_LABEL, RULE_KEYS, type Settings, type Trade } from "@/lib/portfolio-types";
+import {
+  ACCOUNT_IDS,
+  ACCOUNT_LABEL,
+  type AccountId,
+  RULE_FLAG_LABEL,
+  RULE_KEYS,
+  type Settings,
+  type Trade,
+  isAccountId,
+} from "@/lib/portfolio-types";
 import { EquityCurve, RHistogram, type EquityPoint } from "./journal-charts";
 import { DeleteTradeButton, ReviewDialog } from "./review-dialog";
 
 export const metadata = { title: "매매일지 · StockDash" };
 
-export default function JournalPage() {
+export default function JournalPage({ searchParams }: PageProps<"/journal">) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
@@ -26,7 +35,7 @@ export default function JournalPage() {
       </p>
       <Suspense fallback={<Skeleton className="h-[600px] w-full" />}>
         <PrivateGate path="/journal">
-          <Journal />
+          <Journal searchParams={searchParams} />
         </PrivateGate>
       </Suspense>
     </div>
@@ -35,15 +44,23 @@ export default function JournalPage() {
 
 const pct = (x: number | null | undefined, d = 1) => (x == null || !Number.isFinite(x) ? "—" : `${(x * 100).toFixed(d)}%`);
 
-async function Journal() {
-  const [trades, settings] = await Promise.all([listTrades(), getSettings()]);
+async function Journal({ searchParams }: { searchParams: PageProps<"/journal">["searchParams"] }) {
+  const sp = await searchParams;
+  const raw = Array.isArray(sp.account) ? sp.account[0] : sp.account;
+  const account: AccountId | null = isAccountId(raw) ? raw : null;
+  const [trades, settings] = await Promise.all([listTrades(account ?? undefined), getSettings()]);
+  const filter = <AccountFilter current={account} />;
   if (trades.length === 0) {
     return (
+      <div className="space-y-4">
+        {filter}
       <Card>
         <CardContent className="py-8 text-center text-sm text-muted-foreground">
-          아직 청산한 거래가 없습니다. <Link href="/portfolio" className="underline">포트폴리오</Link>에서 포지션을 청산하면 여기에 기록됩니다.
+          {account ? `${ACCOUNT_LABEL[account]} 계좌에 ` : "아직 "}청산한 거래가 없습니다.{" "}
+          <Link href="/portfolio" className="underline">포트폴리오</Link>에서 포지션을 청산하면 여기에 기록됩니다.
         </CardContent>
       </Card>
+      </div>
     );
   }
   const fx = settings.fxUsdKrw;
@@ -55,7 +72,8 @@ async function Journal() {
 
   // Equity curve: start from the implied starting equity (current equity − realized P/L) when equity is set.
   const chrono = [...trades].sort((a, b) => (a.exitDate + a.createdAt).localeCompare(b.exitDate + b.createdAt));
-  const equityNow = settings.accounts.kr.equity + settings.accounts.us.equity * fx;
+  const acctEquity = (id: AccountId) => settings.accounts[id].balances.KRW.equity + settings.accounts[id].balances.USD.equity * fx;
+  const equityNow = account ? acctEquity(account) : ACCOUNT_IDS.reduce((a, id) => a + acctEquity(id), 0);
   const base = equityNow > 0 ? equityNow - stats.totalPnl : 0;
   const series = chrono.reduce((acc, t) => [...acc, acc[acc.length - 1] + toKrw(t, t.realizedPnl)], [base]);
   const dd = maxDrawdown(series);
@@ -71,6 +89,7 @@ async function Journal() {
 
   return (
     <div className="space-y-4 sm:space-y-5">
+      {filter}
       {small && (
         <p className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -217,7 +236,7 @@ function TradesTable({ trades }: { trades: Trade[]; settings: Settings }) {
             <TableCell>
               <span className="font-medium">{t.name || t.symbol}</span>
               <div className="text-[11px] text-muted-foreground">
-                {t.symbol} · {t.entryDate} → {t.exitDate}
+                {ACCOUNT_LABEL[t.accountId]} · {t.symbol} · {t.entryDate} → {t.exitDate}
               </div>
               {t.strategy && <div className="text-[11px] text-muted-foreground">{t.strategy}</div>}
               {t.tags.length > 0 && (
@@ -285,5 +304,25 @@ function TradesTable({ trades }: { trades: Trade[]; settings: Settings }) {
         ))}
       </TableBody>
     </Table>
+  );
+}
+
+function AccountFilter({ current }: { current: AccountId | null }) {
+  const items: { id: AccountId | null; label: string }[] = [{ id: null, label: "전체 계좌" }, ...ACCOUNT_IDS.map((id) => ({ id, label: ACCOUNT_LABEL[id] }))];
+  return (
+    <nav className="flex flex-wrap gap-1.5 text-xs" aria-label="계좌">
+      {items.map((it) => (
+        <Link
+          key={it.id ?? "all"}
+          href={it.id ? `/journal?account=${it.id}` : "/journal"}
+          className={cn(
+            "rounded-md border px-2 py-1",
+            current === it.id ? "border-primary bg-primary/10 font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {it.label}
+        </Link>
+      ))}
+    </nav>
   );
 }

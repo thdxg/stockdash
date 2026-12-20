@@ -27,80 +27,244 @@ export type MarketCosts = {
   slippagePct: number;
 };
 
-export type Account = {
-  /** Account equity (평가금액) in the market's currency. */
+export type Currency = "KRW" | "USD";
+
+// ---------------------------------------------------------------------------
+// Accounts
+//
+// Three accounts of the one-person firm. The chart rules of 「차트로 결정한다」
+// (stops, size, open risk) apply to trades in any of them; the IRP allocation
+// limits live in `IrpSettings` and are a separate layer outside the book.
+
+export type AccountId = "irp" | "general-long" | "general-system";
+export const ACCOUNT_IDS: AccountId[] = ["irp", "general-long", "general-system"];
+/** Where trades, positions and plans without an account (data from before accounts existed) belong. */
+export const DEFAULT_ACCOUNT: AccountId = "general-system";
+
+export const ACCOUNT_LABEL: Record<AccountId, string> = {
+  irp: "IRP",
+  "general-long": "일반-장기",
+  "general-system": "일반-시스템",
+};
+export const ACCOUNT_DESC: Record<AccountId, string> = {
+  irp: "퇴직연금. 국내 상장 ETF·안전자산 배분 (위험자산 한도, /irp)",
+  "general-long": "일반 계좌 장기 보유",
+  "general-system": "일반 계좌 시스템 매매 파일럿 (차트 판정 기준 매매)",
+};
+/** Currencies each account can hold. IRP holds only KRW-listed products. */
+export const ACCOUNT_CURRENCIES: Record<AccountId, Currency[]> = {
+  irp: ["KRW"],
+  "general-long": ["KRW", "USD"],
+  "general-system": ["KRW", "USD"],
+};
+
+export function isAccountId(x: unknown): x is AccountId {
+  return x === "irp" || x === "general-long" || x === "general-system";
+}
+
+export type Balance = {
+  /** Equity (평가금액) in this currency. */
   equity: number;
-  /** Cash available for new buys in the market's currency. */
+  /** Cash available for new buys in this currency. */
   cash: number;
 };
 
-/**
- * Owner settings. Every number here is an assumption (가정값) taken from the
- * book's illustrative examples, not a validated optimum.
- *
- * Currency model: the KR account (KRW) and the US account (USD) are kept
- * separate. Risk budgets, weights and open-risk limits are computed per account
- * in its own currency. `fxUsdKrw` (entered by hand) is used only for the
- * consolidated totals and the combined journal equity curve.
- */
-export type Settings = {
+/** Per-account trade risk rules (ch03, ch28). Every number is a 가정값. */
+export type AccountRules = {
   riskPerTradePct: number;
   maxOpenRiskPct: number;
   maxPositionWeightPct: number;
   /** Refuse a trade whose stop is farther than this from the entry (% of entry). */
   maxStopDistancePct: number;
+};
+
+export type AccountConfig = {
+  balances: Record<Currency, Balance>;
+  rules: AccountRules;
+};
+
+/**
+ * IRP allocation rules: outside the book (asset allocation, not chart
+ * judgement). Every number is a 가정값 tagged with `IRP_ASSUMPTIONS_VERSION`.
+ */
+export type IrpSettings = {
+  /** Risk-asset ceiling, % of IRP equity (legal ceiling 70% for most IRP; check your plan). */
+  maxRiskPct: number;
+  /** Warn when the risk-asset weight is within this many %p of the ceiling. */
+  nearLimitPp: number;
+  /** Risk-asset target by the market stage of the book's 1st step. */
+  stageRiskPct: Record<"active" | "reduce" | "hold", number>;
+  /** Strategic mix, %, sums to 100. Ratios inside risk (kr/us) and inside safe (bond/safe) are kept. */
+  mix: Record<IrpAssetClass, number>;
+  /** No order when a class is within this many %p of its target. */
+  rebalanceBandPp: number;
+  /** Orders smaller than this (KRW) are dropped from the draft. */
+  minOrderKrw: number;
+  /** Split-investment speed by stage: share of the base amount per round. */
+  dcaSpeed: Record<"active" | "reduce" | "hold", number>;
+};
+
+export type IrpAssetClass = "krEquity" | "usEquity" | "bond" | "safe";
+export const IRP_ASSET_CLASSES: IrpAssetClass[] = ["krEquity", "usEquity", "bond", "safe"];
+export const IRP_ASSET_LABEL: Record<IrpAssetClass, string> = {
+  krEquity: "국내주식",
+  usEquity: "미국주식",
+  bond: "채권",
+  safe: "안전자산",
+};
+export const IRP_ASSUMPTIONS_VERSION = "IRP 가정값 v1";
+
+/**
+ * Owner settings. Every number here is an assumption (가정값), not a validated optimum.
+ *
+ * Currency model: each account keeps a KRW and a USD balance. Risk budgets,
+ * weights and open-risk limits are computed per account and currency, in that
+ * currency. `fxUsdKrw` (entered by hand) is used only for consolidated totals.
+ */
+export type Settings = {
+  accounts: Record<AccountId, AccountConfig>;
   /** ATR multiple shown next to the structural stop, for comparison only. */
   atrMultiple: number;
   /** Below this many trades, statistics carry a small-sample warning. */
   minSampleSize: number;
-  accounts: Record<Market, Account>;
   fxUsdKrw: number;
   costs: Record<Market, MarketCosts>;
   /** Allow fractional US share quantities (off: whole shares). */
   fractionalUs: boolean;
+  irp: IrpSettings;
 };
 
+const BOOK_RULES: AccountRules = { riskPerTradePct: 1, maxOpenRiskPct: 6, maxPositionWeightPct: 20, maxStopDistancePct: 15 };
+const zero = (): Record<Currency, Balance> => ({ KRW: { equity: 0, cash: 0 }, USD: { equity: 0, cash: 0 } });
+
 export const DEFAULT_SETTINGS: Settings = {
-  riskPerTradePct: 1,
-  maxOpenRiskPct: 6,
-  maxPositionWeightPct: 20,
-  maxStopDistancePct: 15,
+  accounts: {
+    irp: { balances: zero(), rules: { ...BOOK_RULES, maxPositionWeightPct: 40 } },
+    "general-long": { balances: zero(), rules: { ...BOOK_RULES, maxStopDistancePct: 25 } },
+    "general-system": { balances: zero(), rules: { ...BOOK_RULES } },
+  },
   atrMultiple: 2,
   minSampleSize: 30,
-  accounts: { kr: { equity: 0, cash: 0 }, us: { equity: 0, cash: 0 } },
   fxUsdKrw: 1400,
   costs: {
     kr: { commissionPct: 0.015, sellTaxPct: 0.2, slippagePct: 0.05 },
     us: { commissionPct: 0, sellTaxPct: 0, slippagePct: 0.05 },
   },
   fractionalUs: false,
+  irp: {
+    maxRiskPct: 70,
+    nearLimitPp: 5,
+    stageRiskPct: { active: 70, reduce: 60, hold: 50 },
+    mix: { krEquity: 25, usEquity: 45, bond: 20, safe: 10 },
+    rebalanceBandPp: 3,
+    minOrderKrw: 100_000,
+    dcaSpeed: { active: 1, reduce: 0.7, hold: 0.4 },
+  },
 };
 
+/** Balance of one account in a market's currency. */
+export function balanceOf(s: Settings, account: AccountId, market: Market): Balance {
+  return s.accounts[account].balances[MARKET_CURRENCY[market]];
+}
+
+export function accountSupports(account: AccountId, market: Market): boolean {
+  return ACCOUNT_CURRENCIES[account].includes(MARKET_CURRENCY[market]);
+}
+
+type LegacySettings = {
+  riskPerTradePct?: number;
+  maxOpenRiskPct?: number;
+  maxPositionWeightPct?: number;
+  maxStopDistancePct?: number;
+  accounts?: { kr?: Partial<Balance>; us?: Partial<Balance> };
+};
+
+/**
+ * Settings from storage or a backup, with defaults filled in. Settings saved
+ * before accounts existed (`accounts.kr/us` + top-level risk rules) become the
+ * general-system account: KR → its KRW balance, US → its USD balance.
+ */
 export function mergeSettings(raw: unknown): Settings {
   const d = DEFAULT_SETTINGS;
-  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<Settings>;
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown> & Partial<Settings>;
   const num = (v: unknown, fb: number) => (typeof v === "number" && Number.isFinite(v) ? v : fb);
-  const acct = (m: Market): Account => ({
-    equity: num(r.accounts?.[m]?.equity, d.accounts[m].equity),
-    cash: num(r.accounts?.[m]?.cash, d.accounts[m].cash),
-  });
+  const obj = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+  const rawAccounts = obj(r.accounts);
+  const legacy = "kr" in rawAccounts || "us" in rawAccounts ? (r as LegacySettings) : null;
+
+  const account = (id: AccountId): AccountConfig => {
+    const def = d.accounts[id];
+    if (legacy && id === "general-system") {
+      return {
+        balances: {
+          KRW: { equity: num(legacy.accounts?.kr?.equity, 0), cash: num(legacy.accounts?.kr?.cash, 0) },
+          USD: { equity: num(legacy.accounts?.us?.equity, 0), cash: num(legacy.accounts?.us?.cash, 0) },
+        },
+        rules: {
+          riskPerTradePct: num(legacy.riskPerTradePct, def.rules.riskPerTradePct),
+          maxOpenRiskPct: num(legacy.maxOpenRiskPct, def.rules.maxOpenRiskPct),
+          maxPositionWeightPct: num(legacy.maxPositionWeightPct, def.rules.maxPositionWeightPct),
+          maxStopDistancePct: num(legacy.maxStopDistancePct, def.rules.maxStopDistancePct),
+        },
+      };
+    }
+    const a = obj(rawAccounts[id]);
+    const b = obj(a.balances);
+    const bal = (c: Currency): Balance => ({
+      equity: ACCOUNT_CURRENCIES[id].includes(c) ? num(obj(b[c]).equity, 0) : 0,
+      cash: ACCOUNT_CURRENCIES[id].includes(c) ? num(obj(b[c]).cash, 0) : 0,
+    });
+    const ru = obj(a.rules);
+    return {
+      balances: { KRW: bal("KRW"), USD: bal("USD") },
+      rules: {
+        riskPerTradePct: num(ru.riskPerTradePct, def.rules.riskPerTradePct),
+        maxOpenRiskPct: num(ru.maxOpenRiskPct, def.rules.maxOpenRiskPct),
+        maxPositionWeightPct: num(ru.maxPositionWeightPct, def.rules.maxPositionWeightPct),
+        maxStopDistancePct: num(ru.maxStopDistancePct, def.rules.maxStopDistancePct),
+      },
+    };
+  };
   const cost = (m: Market): MarketCosts => ({
     commissionPct: num(r.costs?.[m]?.commissionPct, d.costs[m].commissionPct),
     sellTaxPct: num(r.costs?.[m]?.sellTaxPct, d.costs[m].sellTaxPct),
     slippagePct: num(r.costs?.[m]?.slippagePct, d.costs[m].slippagePct),
   });
+  const ri = obj(r.irp);
+  const stage = (v: unknown, fb: IrpSettings["stageRiskPct"]) => {
+    const o = obj(v);
+    return { active: num(o.active, fb.active), reduce: num(o.reduce, fb.reduce), hold: num(o.hold, fb.hold) };
+  };
+  const mixRaw = obj(ri.mix);
   return {
-    riskPerTradePct: num(r.riskPerTradePct, d.riskPerTradePct),
-    maxOpenRiskPct: num(r.maxOpenRiskPct, d.maxOpenRiskPct),
-    maxPositionWeightPct: num(r.maxPositionWeightPct, d.maxPositionWeightPct),
-    maxStopDistancePct: num(r.maxStopDistancePct, d.maxStopDistancePct),
+    accounts: { irp: account("irp"), "general-long": account("general-long"), "general-system": account("general-system") },
     atrMultiple: num(r.atrMultiple, d.atrMultiple),
     minSampleSize: num(r.minSampleSize, d.minSampleSize),
-    accounts: { kr: acct("kr"), us: acct("us") },
     fxUsdKrw: num(r.fxUsdKrw, d.fxUsdKrw),
     costs: { kr: cost("kr"), us: cost("us") },
     fractionalUs: typeof r.fractionalUs === "boolean" ? r.fractionalUs : d.fractionalUs,
+    irp: {
+      maxRiskPct: num(ri.maxRiskPct, d.irp.maxRiskPct),
+      nearLimitPp: num(ri.nearLimitPp, d.irp.nearLimitPp),
+      stageRiskPct: stage(ri.stageRiskPct, d.irp.stageRiskPct),
+      mix: Object.fromEntries(IRP_ASSET_CLASSES.map((c) => [c, num(mixRaw[c], d.irp.mix[c])])) as Record<IrpAssetClass, number>,
+      rebalanceBandPp: num(ri.rebalanceBandPp, d.irp.rebalanceBandPp),
+      minOrderKrw: num(ri.minOrderKrw, d.irp.minOrderKrw),
+      dcaSpeed: stage(ri.dcaSpeed, d.irp.dcaSpeed),
+    },
   };
+}
+
+/** Consolidated net worth in KRW (USD × the hand-entered rate). `irpLive` replaces the IRP balance when holdings are priced. */
+export function netWorthKrw(s: Settings, irpLive?: number | null): { total: number; byAccount: Record<AccountId, number> } {
+  const byAccount = Object.fromEntries(
+    ACCOUNT_IDS.map((id) => {
+      const b = s.accounts[id].balances;
+      const v = id === "irp" && irpLive != null ? irpLive : b.KRW.equity + b.USD.equity * s.fxUsdKrw;
+      return [id, v];
+    }),
+  ) as Record<AccountId, number>;
+  return { total: ACCOUNT_IDS.reduce((a, id) => a + byAccount[id], 0), byAccount };
 }
 
 // ---------------------------------------------------------------------------
@@ -152,6 +316,7 @@ export type Scenarios = { up: string; side: string; down: string };
 
 export type Plan = {
   id: string;
+  accountId: AccountId;
   symbol: string;
   name: string;
   market: Market;
@@ -182,6 +347,7 @@ export type StopChange = { date: string; from: number | null; to: number; reason
 
 export type Position = {
   id: string;
+  accountId: AccountId;
   planId: string | null;
   symbol: string;
   name: string;
@@ -248,6 +414,7 @@ export const EXIT_TYPES = ["손절 (무효화)", "추적 손절", "목표 도달
 
 export type Trade = {
   id: string;
+  accountId: AccountId;
   positionId: string | null;
   planId: string | null;
   symbol: string;

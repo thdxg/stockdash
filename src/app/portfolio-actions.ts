@@ -5,8 +5,7 @@
 // ActionResult instead of throwing, so client forms can show the error.
 
 import { refresh } from "next/cache";
-import { AccessError, requireAccess } from "@/lib/portfolio-session";
-import { DbNotConfiguredError } from "@/lib/db/client";
+import { InvalidInput, guarded, isDate, optNum, reqNum, text } from "@/lib/action-guard";
 import {
   type Backup,
   closePosition,
@@ -27,8 +26,18 @@ import {
   upsertTrade,
 } from "@/lib/portfolio-store";
 import {
+  ACCOUNT_CURRENCIES,
+  ACCOUNT_IDS,
+  ACCOUNT_LABEL,
+  type AccountId,
+  type AccountRules,
   type ActionResult,
   CHECKLIST_STEPS,
+  type Currency,
+  DEFAULT_ACCOUNT,
+  accountSupports,
+  balanceOf,
+  isAccountId,
   type CheckState,
   type Checklist,
   MARKET_CURRENCY,
@@ -48,43 +57,13 @@ import {
 import { positionSize } from "@/lib/risk";
 import { fmtMoney, fmtPx } from "@/components/portfolio/fmt";
 
-class InvalidInput extends Error {}
-
-async function guarded<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
-  try {
-    await requireAccess();
-    const data = await fn();
-    return { ok: true, data } as ActionResult<T>;
-  } catch (e) {
-    if (e instanceof AccessError) return { ok: false, error: e.message, code: e.code };
-    if (e instanceof DbNotConfiguredError) return { ok: false, error: e.message, code: "not-configured" };
-    if (e instanceof InvalidInput) return { ok: false, error: e.message, code: "invalid" };
-    console.error("[portfolio action]", e);
-    return { ok: false, error: e instanceof Error ? e.message : "저장하지 못했습니다.", code: "db" };
-  }
-}
-
 // --- form parsing helpers ---------------------------------------------------
 
-const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
-function optNum(f: FormData, k: string): number | null {
-  const raw = text(f, k).replace(/,/g, "");
-  if (raw === "") return null;
-  const n = Number(raw);
-  if (!Number.isFinite(n)) throw new InvalidInput(`${k}: 숫자가 아닙니다.`);
-  return n;
-}
-function reqNum(f: FormData, k: string, label: string): number {
-  const n = optNum(f, k);
-  if (n == null) throw new InvalidInput(`${label}을(를) 입력하세요.`);
-  return n;
-}
 const numList = (s: string) =>
   s
     .split(/[\s,/]+/)
     .map((x) => Number(x.replace(/,/g, "")))
     .filter((x) => Number.isFinite(x) && x > 0);
-const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 // --- settings ----------------------------------------------------------------
 
@@ -95,17 +74,34 @@ export async function saveSettingsAction(_prev: unknown, f: FormData): Promise<A
       if (n < 0 || n > max) throw new InvalidInput(`${label}은(는) 0~${max} 사이여야 합니다.`);
       return n;
     };
+    const money = (k: string, label: string) => {
+      const n = reqNum(f, k, label);
+      if (n < 0) throw new InvalidInput(`${label}은(는) 0 이상이어야 합니다.`);
+      return n;
+    };
+    // IRP allocation rules are edited on /irp; keep them as stored.
+    const current = await getSettings();
+    const accounts = Object.fromEntries(
+      ACCOUNT_IDS.map((id) => {
+        const label = ACCOUNT_LABEL[id];
+        const bal = (c: Currency) =>
+          ACCOUNT_CURRENCIES[id].includes(c)
+            ? { equity: money(`${id}.${c}.equity`, `${label} ${c} 평가금액`), cash: money(`${id}.${c}.cash`, `${label} ${c} 현금`) }
+            : { equity: 0, cash: 0 };
+        const rules: AccountRules = {
+          riskPerTradePct: pct(`${id}.riskPerTradePct`, `${label} 거래당 위험 %`, 10),
+          maxOpenRiskPct: pct(`${id}.maxOpenRiskPct`, `${label} 총 열린 위험 한도 %`),
+          maxPositionWeightPct: pct(`${id}.maxPositionWeightPct`, `${label} 종목 비중 한도 %`),
+          maxStopDistancePct: pct(`${id}.maxStopDistancePct`, `${label} 최대 손절 거리 %`),
+        };
+        return [id, { balances: { KRW: bal("KRW"), USD: bal("USD") }, rules }];
+      }),
+    ) as Settings["accounts"];
     const s: Settings = {
-      riskPerTradePct: pct("riskPerTradePct", "거래당 위험 %", 10),
-      maxOpenRiskPct: pct("maxOpenRiskPct", "총 열린 위험 한도 %", 100),
-      maxPositionWeightPct: pct("maxPositionWeightPct", "종목 비중 한도 %"),
-      maxStopDistancePct: pct("maxStopDistancePct", "최대 손절 거리 %"),
+      ...current,
+      accounts,
       atrMultiple: pct("atrMultiple", "ATR 배수", 10),
       minSampleSize: Math.round(pct("minSampleSize", "최소 표본 수", 10_000)),
-      accounts: {
-        kr: { equity: reqNum(f, "kr.equity", "한국 계좌 평가금액"), cash: reqNum(f, "kr.cash", "한국 가용 현금") },
-        us: { equity: reqNum(f, "us.equity", "미국 계좌 평가금액"), cash: reqNum(f, "us.cash", "미국 가용 현금") },
-      },
       fxUsdKrw: reqNum(f, "fxUsdKrw", "원/달러 환율"),
       costs: {
         kr: {
@@ -126,8 +122,9 @@ export async function saveSettingsAction(_prev: unknown, f: FormData): Promise<A
   });
 }
 
-/** Settings slice the position calculator needs, per market. null = not available (no access / no DB). */
+/** Settings slice the position calculator needs, per account and market. null = not available (no access / no DB). */
 export type CalculatorSettings = {
+  account: AccountId;
   market: Market;
   currency: string;
   equity: number;
@@ -140,24 +137,37 @@ export type CalculatorSettings = {
   costs: Settings["costs"][Market];
 };
 
-export async function getCalculatorSettings(symbol: string): Promise<CalculatorSettings | null> {
-  const r = await guarded(async () => calculatorSettingsFrom(await getSettings(), marketOf(symbol)));
+export async function getCalculatorSettings(symbol: string, account: AccountId = DEFAULT_ACCOUNT): Promise<CalculatorSettings | null> {
+  const r = await guarded(async () => calculatorSettingsFrom(await getSettings(), marketOf(symbol), account));
   return r.ok ? r.data : null;
 }
 
-function calculatorSettingsFrom(s: Settings, market: Market): CalculatorSettings {
+function calculatorSettingsFrom(s: Settings, market: Market, account: AccountId): CalculatorSettings {
+  const b = balanceOf(s, account, market);
+  const rules = s.accounts[account].rules;
   return {
+    account,
     market,
     currency: MARKET_CURRENCY[market],
-    equity: s.accounts[market].equity,
-    cash: s.accounts[market].cash,
-    riskPerTradePct: s.riskPerTradePct,
-    maxPositionWeightPct: s.maxPositionWeightPct,
-    maxStopDistancePct: s.maxStopDistancePct,
+    equity: b.equity,
+    cash: b.cash,
+    riskPerTradePct: rules.riskPerTradePct,
+    maxPositionWeightPct: rules.maxPositionWeightPct,
+    maxStopDistancePct: rules.maxStopDistancePct,
     atrMultiple: s.atrMultiple,
     fractional: market === "us" && s.fractionalUs,
     costs: s.costs[market],
   };
+}
+
+/** Account from a form field; refuses an account that cannot hold the market's currency (e.g. a US stock in IRP). */
+function accountFrom(f: FormData, market: Market, fallback: AccountId = DEFAULT_ACCOUNT): AccountId {
+  const raw = text(f, "accountId");
+  const id = isAccountId(raw) ? raw : fallback;
+  if (!accountSupports(id, market)) {
+    throw new InvalidInput(`${ACCOUNT_LABEL[id]} 계좌는 ${MARKET_CURRENCY[market]} 종목을 보유할 수 없습니다.`);
+  }
+  return id;
 }
 
 // --- plans -------------------------------------------------------------------
@@ -171,14 +181,18 @@ export async function createPlanFromCalculator(input: {
   stopReason?: string;
   target?: number | null;
   qty: number;
+  account?: AccountId;
 }): Promise<ActionResult<{ id: string }>> {
   return guarded(async () => {
     const symbol = normalizeSymbol(input.symbol);
     if (!symbol) throw new InvalidInput("종목 코드가 없습니다.");
     const market = marketOf(symbol);
+    const accountId = input.account && isAccountId(input.account) ? input.account : DEFAULT_ACCOUNT;
+    if (!accountSupports(accountId, market)) throw new InvalidInput(`${ACCOUNT_LABEL[accountId]} 계좌는 이 종목을 보유할 수 없습니다.`);
     const now = new Date().toISOString();
     const plan: Plan = {
       id: newId(),
+      accountId,
       symbol,
       name: input.name ?? "",
       market,
@@ -231,6 +245,7 @@ export async function savePlanAction(_prev: unknown, f: FormData): Promise<Actio
     const now = new Date().toISOString();
     const plan: Plan = {
       id: existing?.id ?? newId(),
+      accountId: accountFrom(f, market, existing?.accountId),
       symbol,
       name: text(f, "name"),
       market,
@@ -257,12 +272,13 @@ export async function savePlanAction(_prev: unknown, f: FormData): Promise<Actio
       const missing = planMissing(plan);
       if (missing.length) throw new InvalidInput(`'실행 대기'로 둘 수 없습니다: ${missing.join(", ")}`);
       const s = await getSettings();
+      const rules = s.accounts[plan.accountId].rules;
       const size = positionSize({
-        equity: s.accounts[market].equity,
-        riskPct: s.riskPerTradePct,
+        equity: balanceOf(s, plan.accountId, market).equity,
+        riskPct: rules.riskPerTradePct,
         entry: plan.entry!,
         stop: plan.stop!,
-        maxStopDistancePct: s.maxStopDistancePct,
+        maxStopDistancePct: rules.maxStopDistancePct,
       });
       if (size.refusal) throw new InvalidInput(`'실행 대기'로 둘 수 없습니다: ${size.refusal}`);
     }
@@ -339,6 +355,7 @@ export async function convertPlanAction(_prev: unknown, f: FormData): Promise<Ac
     const now = new Date().toISOString();
     const pos: Position = {
       id: newId(),
+      accountId: plan.accountId,
       planId: plan.id,
       symbol: plan.symbol,
       name: plan.name,
@@ -383,9 +400,11 @@ export async function addPositionAction(_prev: unknown, f: FormData): Promise<Ac
     if (!(entry > 0 && qty > 0)) throw new InvalidInput("진입가·수량은 0보다 커야 합니다.");
     if (stop != null && stop >= entry) throw new InvalidInput("손절가는 진입가보다 낮아야 합니다 (매수 포지션).");
     const s = await getSettings();
+    const accountId = accountFrom(f, market);
     const now = new Date().toISOString();
     const pos: Position = {
       id: newId(),
+      accountId,
       planId: null,
       symbol,
       name: text(f, "name"),
@@ -521,10 +540,18 @@ export async function importBackupAction(_prev: unknown, f: FormData): Promise<A
     if (b?.app !== "stockdash" || !Array.isArray(b.plans) || !Array.isArray(b.positions) || !Array.isArray(b.trades)) {
       throw new InvalidInput("StockDash 백업 파일이 아닙니다.");
     }
-    await importAll({ ...b, settings: mergeSettings(b.settings), watchlist: Array.isArray(b.watchlist) ? b.watchlist : [] });
+    const { irpSkipped } = await importAll({
+      ...b,
+      settings: mergeSettings(b.settings),
+      watchlist: Array.isArray(b.watchlist) ? b.watchlist : [],
+      irpProducts: Array.isArray(b.irpProducts) ? b.irpProducts : [],
+      irpDcaPlans: Array.isArray(b.irpDcaPlans) ? b.irpDcaPlans : [],
+    });
     refresh();
+    const irp = b.irpProducts?.length ? ` · IRP 상품 ${b.irpProducts.length - irpSkipped.length}` : "";
+    const skipped = irpSkipped.length ? ` (차단 상품 제외: ${irpSkipped.join(", ")})` : "";
     return {
-      counts: `계획 ${b.plans.length} · 포지션 ${b.positions.length} · 거래 ${b.trades.length} · 관심 ${b.watchlist?.length ?? 0}`,
+      counts: `계획 ${b.plans.length} · 포지션 ${b.positions.length} · 거래 ${b.trades.length} · 관심 ${b.watchlist?.length ?? 0}${irp}${skipped}`,
     };
   });
 }

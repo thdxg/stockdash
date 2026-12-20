@@ -30,7 +30,7 @@ import { Assumption } from "@/components/portfolio/assumption";
 import { fmtMoney, fmtP, fmtPx, fmtQty } from "@/components/portfolio/fmt";
 import { type CalculatorSettings, createPlanFromCalculator, getCalculatorSettings } from "@/app/portfolio-actions";
 import { chaseCheck, gapScenarios, positionSize } from "@/lib/risk";
-import { DEFAULT_SETTINGS, marketOf } from "@/lib/portfolio-types";
+import { ACCOUNT_LABEL, DEFAULT_ACCOUNT, DEFAULT_SETTINGS, marketOf } from "@/lib/portfolio-types";
 
 export type PositionCalculatorProps = {
   symbol: string;
@@ -110,9 +110,9 @@ function CalculatorBody({
   const round = (x: number) => (digits === 0 ? String(Math.round(x)) : x.toFixed(2));
 
   const [equity, setEquity] = useState(settings?.equity ? String(settings.equity) : "");
-  const [riskPct, setRiskPct] = useState(String(settings?.riskPerTradePct ?? DEFAULT_SETTINGS.riskPerTradePct));
+  const [riskPct, setRiskPct] = useState(String(settings?.riskPerTradePct ?? DEFAULT_SETTINGS.accounts[DEFAULT_ACCOUNT].rules.riskPerTradePct));
   const [cash, setCash] = useState(settings?.cash ? String(settings.cash) : "");
-  const [maxWeight, setMaxWeight] = useState(String(settings?.maxPositionWeightPct ?? DEFAULT_SETTINGS.maxPositionWeightPct));
+  const [maxWeight, setMaxWeight] = useState(String(settings?.maxPositionWeightPct ?? DEFAULT_SETTINGS.accounts[DEFAULT_ACCOUNT].rules.maxPositionWeightPct));
   const [entry, setEntry] = useState(round(price));
   const [plannedEntry, setPlannedEntry] = useState("");
   const firstStop = suggestedStops.find((x) => x.price < price);
@@ -133,7 +133,7 @@ function CalculatorBody({
     stop: st,
     cash: parse(cash),
     maxWeightPct: parse(maxWeight),
-    maxStopDistancePct: settings?.maxStopDistancePct ?? DEFAULT_SETTINGS.maxStopDistancePct,
+    maxStopDistancePct: settings?.maxStopDistancePct ?? DEFAULT_SETTINGS.accounts[DEFAULT_ACCOUNT].rules.maxStopDistancePct,
     costPerShare,
     fractional: settings?.fractional ?? false,
     atr,
@@ -157,6 +157,7 @@ function CalculatorBody({
         stopReason,
         target: parse(target),
         qty: r.qty,
+        account: settings?.account,
       });
       setSaved(
         res.ok
@@ -172,7 +173,9 @@ function CalculatorBody({
         <CardTitle className="flex items-center gap-2">
           <Calculator className="size-4" /> 포지션 계산기 <span className="text-xs font-normal text-muted-foreground">{name ?? symbol}</span>
         </CardTitle>
-        <CardDescription>손절가를 차트 구조로 먼저 정하고, 수량은 그다음에 위험 예산으로 역산합니다.</CardDescription>
+        <CardDescription>
+          손절가를 차트 구조로 먼저 정하고, 수량은 그다음에 위험 예산으로 역산합니다. 계좌: {ACCOUNT_LABEL[settings?.account ?? DEFAULT_ACCOUNT]}
+        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {!settings && (

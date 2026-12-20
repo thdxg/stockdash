@@ -13,9 +13,11 @@ import { getSettings, listPlans } from "@/lib/portfolio-store";
 import { getQuotes } from "@/lib/portfolio-market";
 import { positionSize, rewardRisk } from "@/lib/risk";
 import {
+  ACCOUNT_LABEL,
   CHECK_LABEL,
   CHECKLIST_STEPS,
   DECISION_LABEL,
+  balanceOf,
   PLAN_STATUS_LABEL,
   type Plan,
   type PlanStatus,
@@ -97,12 +99,13 @@ function PlanCard({ plan: p, price, settings }: { plan: Plan; price: number | nu
   const c = p.currency;
   const rr = p.entry != null && p.stop != null ? rewardRisk(p.entry, p.stop, p.targets[0]) : null;
   const oneR = p.entry != null && p.stop != null && p.qty ? (p.entry - p.stop) * p.qty : null;
-  const equity = settings.accounts[p.market].equity;
+  const equity = balanceOf(settings, p.accountId, p.market).equity;
+  const rules = settings.accounts[p.accountId].rules;
   // Chase check at the current price (same stop & target).
   const chased = price != null && p.entry != null && p.stop != null && price > (p.maxEntry ?? p.entry) && p.status !== "executed";
   const now =
     chased && p.stop != null
-      ? positionSize({ equity, riskPct: settings.riskPerTradePct, entry: price!, stop: p.stop, target: p.targets[0] ?? null, maxStopDistancePct: settings.maxStopDistancePct })
+      ? positionSize({ equity, riskPct: rules.riskPerTradePct, entry: price!, stop: p.stop, target: p.targets[0] ?? null, maxStopDistancePct: rules.maxStopDistancePct })
       : null;
   const upperUnmet = CHECKLIST_STEPS.slice(0, 5).filter((s) => p.checklist[s.key]?.state === "unmet");
   return (
@@ -118,6 +121,9 @@ function PlanCard({ plan: p, price, settings }: { plan: Plan; price: number | nu
           </Badge>
           <Badge variant="outline" className="font-normal">
             {DECISION_LABEL[p.decision]}
+          </Badge>
+          <Badge variant="outline" className="font-normal">
+            {ACCOUNT_LABEL[p.accountId]}
           </Badge>
           {p.strategy && <span className="text-xs font-normal text-muted-foreground">{p.strategy}</span>}
         </CardTitle>

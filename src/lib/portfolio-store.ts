@@ -5,8 +5,13 @@
 import { getDb, type Queryable, type Row } from "./db/client";
 import { SCHEMA_VERSION } from "./db/schema";
 import { rMultiple, rewardRisk } from "./risk";
+import { type DcaPlan, type IrpProduct, blockedReason } from "./irp/rules";
+import { listDcaPlans, listIrpProducts, upsertDcaPlan, upsertIrpProduct } from "./irp/store";
 import {
+  type AccountId,
   type Checklist,
+  DEFAULT_ACCOUNT,
+  isAccountId,
   type Market,
   type Plan,
   type PlanDecision,
@@ -22,6 +27,7 @@ import {
   wasStopWidened,
 } from "./portfolio-types";
 
+const acct = (v: unknown): AccountId => (isAccountId(v) ? v : DEFAULT_ACCOUNT);
 const num = (v: unknown): number | null => (v == null ? null : Number(v));
 const str = (v: unknown): string => (v == null ? "" : String(v));
 const iso = (v: unknown): string => (v instanceof Date ? v.toISOString() : str(v));
@@ -70,6 +76,7 @@ export async function hasSettings(): Promise<boolean> {
 function toPlan(r: Row): Plan {
   return {
     id: str(r.id),
+    accountId: acct(r.account_id),
     symbol: str(r.symbol),
     name: str(r.name),
     market: str(r.market) as Market,
@@ -106,25 +113,25 @@ export async function getPlan(id: string, q?: Queryable): Promise<Plan | null> {
 }
 
 const PLAN_COLS = [
-  "id", "symbol", "name", "market", "currency", "strategy", "status", "decision", "checklist", "entry", "max_entry",
+  "id", "account_id", "symbol", "name", "market", "currency", "strategy", "status", "decision", "checklist", "entry", "max_entry",
   "stop", "stop_reason", "targets", "qty", "invalidation", "cancel_conditions", "scenarios", "notes", "position_id",
   "created_at", "updated_at",
 ] as const;
 
 function planValues(p: Plan): unknown[] {
   return [
-    p.id, p.symbol, p.name, p.market, p.currency, p.strategy, p.status, p.decision, JSON.stringify(p.checklist ?? {}),
+    p.id, acct(p.accountId), p.symbol, p.name, p.market, p.currency, p.strategy, p.status, p.decision, JSON.stringify(p.checklist ?? {}),
     p.entry, p.maxEntry, p.stop, p.stopReason, JSON.stringify(p.targets ?? []), p.qty, p.invalidation,
     p.cancelConditions, JSON.stringify(p.scenarios ?? {}), p.notes, p.positionId, p.createdAt || new Date().toISOString(),
     p.updatedAt || new Date().toISOString(),
   ];
 }
 
-const JSONB_COLS = new Set(["checklist", "targets", "scenarios", "stop_history", "rule_flags", "tags", "data"]);
+const JSONB_COLS = new Set(["checklist", "targets", "scenarios", "stop_history", "rule_flags", "tags", "data", "executions"]);
 const TS_COLS = new Set(["created_at", "updated_at", "added_at"]);
 const placeholders = (cols: readonly string[]) =>
   cols.map((c, i) => `$${i + 1}${JSONB_COLS.has(c) ? "::jsonb" : TS_COLS.has(c) ? "::timestamptz" : ""}`).join(", ");
-const upsertSql = (table: string, cols: readonly string[], key = "id") =>
+export const upsertSql = (table: string, cols: readonly string[], key = "id") =>
   `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${placeholders(cols)})
    ON CONFLICT (${key}) DO UPDATE SET ${cols.filter((c) => c !== key && c !== "created_at").map((c) => `${c} = EXCLUDED.${c}`).join(", ")}`;
 
@@ -144,6 +151,7 @@ export async function deletePlan(id: string) {
 function toPosition(r: Row): Position {
   return {
     id: str(r.id),
+    accountId: acct(r.account_id),
     planId: r.plan_id == null ? null : str(r.plan_id),
     symbol: str(r.symbol),
     name: str(r.name),
@@ -169,14 +177,14 @@ function toPosition(r: Row): Position {
 }
 
 const POSITION_COLS = [
-  "id", "plan_id", "symbol", "name", "market", "currency", "strategy", "entry_date", "entry_price", "initial_qty", "qty",
+  "id", "account_id", "plan_id", "symbol", "name", "market", "currency", "strategy", "entry_date", "entry_price", "initial_qty", "qty",
   "initial_stop", "planned_stop", "stop", "stop_history", "targets", "entry_fees", "entry_reason", "notes", "status",
   "created_at", "updated_at",
 ] as const;
 
 function positionValues(p: Position): unknown[] {
   return [
-    p.id, p.planId, p.symbol, p.name, p.market, p.currency, p.strategy, p.entryDate, p.entryPrice, p.initialQty, p.qty,
+    p.id, acct(p.accountId), p.planId, p.symbol, p.name, p.market, p.currency, p.strategy, p.entryDate, p.entryPrice, p.initialQty, p.qty,
     p.initialStop, p.plannedStop, p.stop, JSON.stringify(p.stopHistory ?? []), JSON.stringify(p.targets ?? []),
     p.entryFees ?? 0, p.entryReason, p.notes, p.status, p.createdAt || new Date().toISOString(),
     p.updatedAt || new Date().toISOString(),
@@ -247,6 +255,7 @@ export async function closePosition(id: string, c: CloseInput): Promise<Trade> {
     const now = new Date().toISOString();
     const trade: Trade = {
       id: newId(),
+      accountId: p.accountId,
       positionId: p.id,
       planId: p.planId,
       symbol: p.symbol,
@@ -292,6 +301,7 @@ export async function closePosition(id: string, c: CloseInput): Promise<Trade> {
 function toTrade(r: Row): Trade {
   return {
     id: str(r.id),
+    accountId: acct(r.account_id),
     positionId: r.position_id == null ? null : str(r.position_id),
     planId: r.plan_id == null ? null : str(r.plan_id),
     symbol: str(r.symbol),
@@ -323,14 +333,14 @@ function toTrade(r: Row): Trade {
 }
 
 const TRADE_COLS = [
-  "id", "position_id", "plan_id", "symbol", "name", "market", "currency", "strategy", "entry_date", "entry_price",
+  "id", "account_id", "position_id", "plan_id", "symbol", "name", "market", "currency", "strategy", "entry_date", "entry_price",
   "exit_date", "exit_price", "qty", "fees", "initial_stop", "planned_rr", "realized_pnl", "realized_r", "stop_widened",
   "entry_reason", "exit_reason", "exit_type", "rule_flags", "tags", "mistake", "review", "created_at", "updated_at",
 ] as const;
 
 function tradeValues(t: Trade): unknown[] {
   return [
-    t.id, t.positionId, t.planId, t.symbol, t.name, t.market, t.currency, t.strategy, t.entryDate, t.entryPrice,
+    t.id, acct(t.accountId), t.positionId, t.planId, t.symbol, t.name, t.market, t.currency, t.strategy, t.entryDate, t.entryPrice,
     t.exitDate, t.exitPrice, t.qty, t.fees, t.initialStop, t.plannedRR, t.realizedPnl, t.realizedR, t.stopWidened,
     t.entryReason, t.exitReason, t.exitType, JSON.stringify(t.ruleFlags ?? {}), JSON.stringify(t.tags ?? []), t.mistake,
     t.review, t.createdAt || new Date().toISOString(), t.updatedAt || new Date().toISOString(),
@@ -342,9 +352,12 @@ export async function upsertTrade(t: Trade, q?: Queryable) {
   await db.query(upsertSql("trades", TRADE_COLS), tradeValues(t));
 }
 
-export async function listTrades(): Promise<Trade[]> {
+export async function listTrades(account?: AccountId): Promise<Trade[]> {
   const db = await getDb();
-  return (await db.query(`SELECT * FROM trades ORDER BY exit_date DESC, created_at DESC`)).map(toTrade);
+  const rows = account
+    ? await db.query(`SELECT * FROM trades WHERE account_id = $1 ORDER BY exit_date DESC, created_at DESC`, [account])
+    : await db.query(`SELECT * FROM trades ORDER BY exit_date DESC, created_at DESC`);
+  return rows.map(toTrade);
 }
 
 export async function getTrade(id: string): Promise<Trade | null> {
@@ -400,28 +413,61 @@ export type Backup = {
   positions: Position[];
   trades: Trade[];
   watchlist: WatchItem[];
+  /** Added in schema v3; missing in older backups. */
+  irpProducts?: IrpProduct[];
+  irpDcaPlans?: DcaPlan[];
 };
 
 export async function exportAll(): Promise<Backup> {
-  const [settings, plans, positions, trades, watchlist] = await Promise.all([
+  const [settings, plans, positions, trades, watchlist, irpProducts, irpDcaPlans] = await Promise.all([
     getSettings(),
     listPlans(),
     listPositions("all"),
     listTrades(),
     listWatch(),
+    listIrpProducts(),
+    listDcaPlans(),
   ]);
-  return { app: "stockdash", schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), settings, plans, positions, trades, watchlist };
+  return {
+    app: "stockdash",
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: new Date().toISOString(),
+    settings,
+    plans,
+    positions,
+    trades,
+    watchlist,
+    irpProducts,
+    irpDcaPlans,
+  };
 }
 
-/** Replaces all personal data with the backup, in one transaction. */
-export async function importAll(b: Backup) {
+/**
+ * Replaces all personal data with the backup, in one transaction. Backups from
+ * before schema v3 have no accounts or IRP data: settings are migrated by
+ * `mergeSettings`, rows without `accountId` go to the default account. IRP
+ * products that are leveraged/inverse/futures-based are not imported.
+ */
+export async function importAll(b: Backup): Promise<{ irpSkipped: string[] }> {
   const db = await getDb();
+  const irpSkipped: string[] = [];
   await db.transaction(async (tx) => {
-    for (const t of ["plans", "positions", "trades", "watchlist", "settings"]) await tx.query(`DELETE FROM ${t}`);
+    for (const t of ["plans", "positions", "trades", "watchlist", "settings", "irp_products", "irp_dca_plans"]) {
+      await tx.query(`DELETE FROM ${t}`);
+    }
     await saveSettings(b.settings, tx);
-    for (const p of b.plans ?? []) await upsertPlan(p, tx);
-    for (const p of b.positions ?? []) await upsertPosition(p, tx);
-    for (const t of b.trades ?? []) await upsertTrade(t, tx);
+    for (const p of b.plans ?? []) await upsertPlan({ ...p, accountId: acct(p.accountId) }, tx);
+    for (const p of b.positions ?? []) await upsertPosition({ ...p, accountId: acct(p.accountId) }, tx);
+    for (const t of b.trades ?? []) await upsertTrade({ ...t, accountId: acct(t.accountId) }, tx);
     for (const w of b.watchlist ?? []) await upsertWatch(w, tx);
+    for (const p of b.irpProducts ?? []) {
+      if (blockedReason(p.name, "plain")) {
+        irpSkipped.push(p.name);
+        continue;
+      }
+      await upsertIrpProduct(p, tx);
+    }
+    for (const d of b.irpDcaPlans ?? []) await upsertDcaPlan(d, tx);
   });
+  return { irpSkipped };
 }

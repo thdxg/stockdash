@@ -5,6 +5,7 @@ import {
   ClipboardList,
   FlaskConical,
   House,
+  Landmark,
   Layers,
   ListFilter,
   Settings,
@@ -42,6 +43,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "운용",
     items: [
       { href: "/portfolio", label: "포트폴리오", title: "포트폴리오", icon: Briefcase, key: "p" },
+      { href: "/irp", label: "IRP", title: "IRP 배분", icon: Landmark, key: "i" },
       { href: "/plans", label: "매매계획", title: "매매계획", icon: ClipboardList, key: "l" },
       { href: "/journal", label: "매매일지", title: "매매일지", icon: BookOpenText, key: "j" },
       { href: "/validation", label: "사후 검증", title: "판정 사후 성과", icon: FlaskConical, key: "v" },

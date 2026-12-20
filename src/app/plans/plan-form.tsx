@@ -16,7 +16,14 @@ import { fmtMoney, fmtP, fmtQty } from "@/components/portfolio/fmt";
 import { savePlanAction } from "@/app/portfolio-actions";
 import { positionSize } from "@/lib/risk";
 import {
+  ACCOUNT_DESC,
+  ACCOUNT_IDS,
+  ACCOUNT_LABEL,
+  type AccountId,
   CHECK_LABEL,
+  DEFAULT_ACCOUNT,
+  accountSupports,
+  balanceOf,
   CHECKLIST_STEPS,
   type CheckState,
   DECISION_LABEL,
@@ -51,21 +58,25 @@ export function PlanForm({ plan, settings, initialSymbol }: { plan: Plan | null;
     Object.fromEntries(CHECKLIST_STEPS.map((s) => [s.key, plan?.checklist[s.key]?.state ?? "unknown"])),
   );
 
+  const [account, setAccount] = useState<AccountId>(plan?.accountId ?? DEFAULT_ACCOUNT);
   const market = marketOf(normalizeSymbol(symbol || "X"));
   const currency = MARKET_CURRENCY[market];
+  const rules = settings.accounts[account].rules;
+  const bal = balanceOf(settings, account, market);
+  const accountOk = accountSupports(account, market);
   const e = num(entry);
   const st = num(stop);
   const t1 = num(targets.split(/[\s,/]+/)[0] ?? "");
   const size =
     e != null && st != null
       ? positionSize({
-          equity: settings.accounts[market].equity,
-          riskPct: settings.riskPerTradePct,
+          equity: bal.equity,
+          riskPct: rules.riskPerTradePct,
           entry: e,
           stop: st,
-          cash: settings.accounts[market].cash || null,
-          maxWeightPct: settings.maxPositionWeightPct,
-          maxStopDistancePct: settings.maxStopDistancePct,
+          cash: bal.cash || null,
+          maxWeightPct: rules.maxPositionWeightPct,
+          maxStopDistancePct: rules.maxStopDistancePct,
           fractional: market === "us" && settings.fractionalUs,
           target: t1,
         })
@@ -83,6 +94,23 @@ export function PlanForm({ plan, settings, initialSymbol }: { plan: Plan | null;
           <CardDescription>관찰한 사실, 내가 세운 가설, 실행 계획을 구분해서 적습니다 (ch26).</CardDescription>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-4">
+          <Field
+            label="계좌"
+            className="sm:col-span-4"
+            hint={
+              accountOk
+                ? `${ACCOUNT_DESC[account]} · 위험 예산·한도는 이 계좌의 ${currency} 잔고와 규칙으로 계산`
+                : `${ACCOUNT_LABEL[account]} 계좌는 ${currency} 종목을 보유할 수 없습니다.`
+            }
+          >
+            <NativeSelect name="accountId" value={account} onChange={(ev) => setAccount(ev.target.value as AccountId)}>
+              {ACCOUNT_IDS.map((id) => (
+                <option key={id} value={id}>
+                  {ACCOUNT_LABEL[id]}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
           <Field label="종목 코드" hint="AAPL, 005930.KS (6자리 숫자는 .KS)">
             <Input name="symbol" value={symbol} onChange={(ev) => setSymbol(ev.target.value)} required />
           </Field>
@@ -186,7 +214,7 @@ export function PlanForm({ plan, settings, initialSymbol }: { plan: Plan | null;
                 <p className="text-destructive">{size.refusal}</p>
               ) : (
                 <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  <Kv k={<>위험 예산 ({settings.riskPerTradePct}%) <Assumption /></>} v={fmtMoney(size.riskBudget, currency)} />
+                  <Kv k={<>위험 예산 ({rules.riskPerTradePct}%) <Assumption /></>} v={fmtMoney(size.riskBudget, currency)} />
                   <Kv k="계산 수량 (최솟값)" v={`${fmtQty(size.qty)}주 · ${size.binding === "risk" ? "위험" : size.binding === "cash" ? "현금" : "비중"} 기준`} />
                   <Kv k="손절 거리" v={fmtP(size.stopDistancePct)} />
                   <Kv k="손익비 (첫 목표)" v={size.rr != null ? `${size.rr.toFixed(2)} : 1` : "—"} />

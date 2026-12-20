@@ -2,7 +2,7 @@
 // Pure: takes stored positions, quotes and settings; returns display rows.
 
 import { openRisk, rMultiple, riskFromPrice } from "./risk";
-import { type Market, type Position, type Settings, wasStopWidened } from "./portfolio-types";
+import { type AccountId, type Market, type Position, type Settings, balanceOf, wasStopWidened } from "./portfolio-types";
 
 export type PositionView = {
   p: Position;
@@ -26,7 +26,8 @@ export type PositionView = {
 };
 
 export function viewPosition(p: Position, q: { price: number; marketTime: number; atr: number | null } | undefined, s: Settings): PositionView {
-  const equity = s.accounts[p.market].equity;
+  const equity = balanceOf(s, p.accountId, p.market).equity;
+  const rules = s.accounts[p.accountId].rules;
   const price = q?.price ?? null;
   const warnings: string[] = [];
   const value = price != null ? price * p.qty : null;
@@ -38,8 +39,8 @@ export function viewPosition(p: Position, q: { price: number; marketTime: number
 
   if (p.stop == null) warnings.push("손절가 없음 — 무효화 조건이 없는 보유는 위험 예산 밖입니다.");
   if (wasStopWidened(p)) warnings.push("손절선이 계획·최초보다 낮아졌습니다 (위험 확대). 근거와 수량 재계산을 확인하세요.");
-  if (weightPct != null && weightPct > s.maxPositionWeightPct) {
-    warnings.push(`비중 ${weightPct.toFixed(1)}% > 한도 ${s.maxPositionWeightPct}% (가정값)`);
+  if (weightPct != null && weightPct > rules.maxPositionWeightPct) {
+    warnings.push(`비중 ${weightPct.toFixed(1)}% > 한도 ${rules.maxPositionWeightPct}% (가정값)`);
   }
   if (!p.planId) warnings.push("매매계획서 없이 진입한 포지션");
 
@@ -70,6 +71,7 @@ export function viewPosition(p: Position, q: { price: number; marketTime: number
 }
 
 export type AccountSummary = {
+  account: AccountId;
   market: Market;
   currency: string;
   equity: number;
@@ -85,23 +87,27 @@ export type AccountSummary = {
   overLimit: boolean;
 };
 
-export function summarize(market: Market, currency: string, rows: PositionView[], s: Settings): AccountSummary {
-  const mine = rows.filter((r) => r.p.market === market);
-  const equity = s.accounts[market].equity;
+/** One account in one currency (e.g. 일반-시스템 KRW): risk limits are applied per account and currency. */
+export function summarize(account: AccountId, market: Market, currency: string, rows: PositionView[], s: Settings): AccountSummary {
+  const mine = rows.filter((r) => r.p.accountId === account && r.p.market === market);
+  const bal = balanceOf(s, account, market);
+  const equity = bal.equity;
+  const maxOpen = s.accounts[account].rules.maxOpenRiskPct;
   const openR = mine.reduce((a, r) => a + (r.openRisk ?? 0), 0);
   const pct = equity > 0 ? (openR / equity) * 100 : null;
   return {
+    account,
     market,
     currency,
     equity,
-    cash: s.accounts[market].cash,
+    cash: bal.cash,
     positions: mine.length,
     invested: mine.reduce((a, r) => a + (r.value ?? r.p.entryPrice * r.p.qty), 0),
     unrealized: mine.reduce((a, r) => a + (r.unrealized ?? 0), 0),
     openRisk: openR,
     openRiskPct: pct,
-    maxOpenRiskPct: s.maxOpenRiskPct,
+    maxOpenRiskPct: maxOpen,
     unknownRisk: mine.filter((r) => r.openRisk == null).length,
-    overLimit: pct != null && pct > s.maxOpenRiskPct,
+    overLimit: pct != null && pct > maxOpen,
   };
 }

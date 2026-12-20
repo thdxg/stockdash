@@ -11,7 +11,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Field, NumInput, ResultMessage, useDialogAction } from "@/components/portfolio/form-bits";
 import { fmtMoney, fmtPx, fmtQty } from "@/components/portfolio/fmt";
 import { addPositionAction, closePositionAction, deletePositionAction, updateStopAction } from "@/app/portfolio-actions";
-import { EXIT_TYPES, STRATEGIES, type Position } from "@/lib/portfolio-types";
+import { ACCOUNT_DESC, ACCOUNT_IDS, ACCOUNT_LABEL, DEFAULT_ACCOUNT, EXIT_TYPES, STRATEGIES, type Position } from "@/lib/portfolio-types";
 
 const todayKst = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 
@@ -171,6 +171,15 @@ export function AddPositionDialog() {
           </DialogDescription>
         </DialogHeader>
         <form action={action} className="grid grid-cols-2 gap-3">
+          <Field label="계좌" className="col-span-2" hint="IRP는 원화(국내 상장) 종목만. 위험 한도는 계좌별로 계산합니다.">
+            <NativeSelect name="accountId" defaultValue={DEFAULT_ACCOUNT}>
+              {ACCOUNT_IDS.map((id) => (
+                <option key={id} value={id}>
+                  {ACCOUNT_LABEL[id]} — {ACCOUNT_DESC[id]}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
           <Field label="종목 코드" hint="예: AAPL, 005930.KS (6자리는 .KS로 처리)">
             <Input name="symbol" required />
           </Field>

@@ -20,9 +20,20 @@ individual stocks. Sidebar navigation on desktop, bottom tab bar on mobile.
 
 Colors follow the Korean market convention: red = up, blue = down.
 
-## Analysis gold standard
+## Analysis scope
 
-The analysis is meant to follow the chart-trading book 「차트로 결정한다」. Its lessons are distilled chapter by chapter in [`docs/chart-lessons/`](docs/chart-lessons/README.md), which also lists where the current code still deviates from the book. `CLAUDE.md` points agents there.
+StockDash is the operating system of a one-person investment firm with three accounts: **IRP**, **일반-장기** (long-term holdings) and **일반-시스템** (the system-trading pilot). Its rules come in two separate layers:
+
+| Layer | Covers | Source of the rules |
+| --- | --- | --- |
+| Chart judgement | Trend, SMA 20/60/200 position types A–F, market stage and breadth, relative strength, wait flags, stop and position size, expectancy | 「차트로 결정한다」 (`docs/chart-lessons/`) |
+| Outside the book | Macro, events and disclosures, asset allocation (IRP), portfolio concentration, risk budgets across accounts | Our own assumptions: every threshold is labeled 가정값 with a version tag (e.g. `IRP 가정값 v1`) |
+
+The outside layer may read chart-layer results (the IRP risk-asset target uses the market stage) but never changes them. Neither layer is validated; see `/validation` for the decision record.
+
+## Analysis gold standard (chart judgement)
+
+The chart-judgement analysis is meant to follow the chart-trading book 「차트로 결정한다」. Its lessons are distilled chapter by chapter in [`docs/chart-lessons/`](docs/chart-lessons/README.md), which also lists where the current code still deviates from the book. `CLAUDE.md` points agents there.
 
 ## How the analysis works
 
@@ -80,16 +91,30 @@ Format (`src/lib/insights.ts`):
 `sectorId` values are the `id`s in `src/lib/universe.ts` and `src/lib/universe-kr.ts`.
 On Vercel the filesystem is read-only at runtime, so the agent should commit the files to the repo, which triggers a redeploy (`next.config.ts` bundles `data/insights/` with the server).
 
-## Private operations: portfolio, plans, journal (`/portfolio`, `/plans`, `/journal`, `/settings`)
+## Private operations: portfolio, IRP, plans, journal (`/portfolio`, `/irp`, `/plans`, `/journal`, `/settings`)
 
-The owner's side of the one-person investment firm, following 「차트로 결정한다」 (ch02, ch03, ch16, ch26–ch28, ch30):
+The owner's side of the one-person investment firm. Trade-level rules follow 「차트로 결정한다」 (ch02, ch03, ch16, ch26–ch28, ch30); the IRP allocation is outside the book (see Analysis scope).
 
-- **설정 (`/settings`)**: account equity and cash, kept separately for the KR account (KRW) and the US account (USD). Risk budgets, weights and open-risk limits are computed per account in its own currency; the USD/KRW rate is typed by hand and only used for consolidated totals and the combined journal equity curve. Risk per trade (default 1%), max total open risk, max position weight, max stop distance, ATR comparison multiple, fees/tax/slippage per market. Every default is the book's illustrative assumption, labeled 가정값. JSON export/import of all personal data.
-- **포트폴리오 (`/portfolio`)**: open (long) positions with current price, unrealized P/L, R multiple against the initial stop, distance to stop, open risk per position and per account vs the limit, weight vs the limit, and warnings (no stop, stop lowered vs plan, position taken without a plan, stop hit, within 1 ATR of the stop). Stop changes are kept as a history; lowering a stop needs a reason. Close or partially close a position to record a realized trade in the journal. Also hosts the watchlist and a position calculator.
+- **Accounts**: `irp` (IRP, KRW only), `general-long` (일반-장기) and `general-system` (일반-시스템). Each account keeps a KRW and a USD balance (equity, cash) and its own risk rules (risk per trade, max open risk, max position weight, max stop distance — all 가정값). Plans, positions and journal trades carry an `accountId`; risk budgets, weights and open risk are computed per account and currency. **통합 순자산** on `/portfolio` adds all accounts in KRW at the hand-typed USD/KRW rate, using the IRP's priced holdings when they exist.
+- **Migration**: settings saved before accounts existed (one KR and one US balance plus top-level risk rules) become the `general-system` account (KR → its KRW balance, US → its USD balance, the rules → its rules). Existing plans, positions and trades get `account_id = 'general-system'` (schema v3). JSON backups from before v3 still import the same way; new backups add `irpProducts` and `irpDcaPlans`.
+- **설정 (`/settings`)**: balances and risk rules per account, the USD/KRW rate (consolidated totals only), ATR comparison multiple, sample-size threshold, fees/tax/slippage per market. Every default is an illustrative assumption, labeled 가정값. JSON export/import of all personal data.
+- **포트폴리오 (`/portfolio`)**: 통합 순자산, one card per account and currency, open (long) positions with current price, unrealized P/L, R multiple against the initial stop, distance to stop, open risk per position and per account vs the limit, weight vs the limit, and warnings (no stop, stop lowered vs plan, position taken without a plan, stop hit, within 1 ATR of the stop). Stop changes are kept as a history; lowering a stop needs a reason. Close or partially close a position to record a realized trade in the journal. Also hosts the watchlist and a position calculator.
 - **매매계획 (`/plans`)**: pre-buy plan card with the 7-step checklist (market → breadth → sector → RS → MA position → stop/size → execution), entry, max entry, structural stop and its reason, targets, size from the calculator, invalidation, cancel conditions, scenarios, and a decision (매수 검토 / 관망 / 배제). A plan only becomes 실행 대기 when everything is filled and nothing is 미확인; it is converted to a position with the actual fill, which recomputes the risk.
-- **매매일지 (`/journal`)**: realized trades with planned vs realized R, entry/exit reasons, process flags (plan, risk, execution, record), mistake category, tags and a free-text review. Statistics never show the win rate alone: payoff, expectancy `E = p·G − (1−p)·L − costs` (P/L is net of costs), break-even win rate `p* = L/(G+L)`, max drawdown and the gain needed to recover `d/(1−d)`, equity curve, R distribution, and a small-sample warning (n < 30 by default, 가정값).
+- **매매일지 (`/journal`)**: realized trades (all accounts or one, via the account filter) with planned vs realized R, entry/exit reasons, process flags (plan, risk, execution, record), mistake category, tags and a free-text review. Statistics never show the win rate alone: payoff, expectancy `E = p·G − (1−p)·L − costs` (P/L is net of costs), break-even win rate `p* = L/(G+L)`, max drawdown and the gain needed to recover `d/(1−d)`, equity curve, R distribution, and a small-sample warning (n < 30 by default, 가정값).
+- **IRP 배분 (`/irp`)**: see below.
 - **판정 사후 성과 (`/validation`)**: checks whether the app's 매수 검토 / 관망 / 배제 decisions were right (ch29). See below.
-- **Position calculator** (`src/components/portfolio/position-calculator.tsx`): structural stop first, `qty = floor(risk budget ÷ (entry − stop))` capped by cash and the weight limit, ATR(14, Wilder) only for comparison, R:R to the first target, chase warning and refusal when the stop is too far. Risk math lives in `src/lib/risk.ts` (checks: `npx tsx scripts/check-risk.ts`).
+- **Position calculator** (`src/components/portfolio/position-calculator.tsx`): structural stop first, `qty = floor(risk budget ÷ (entry − stop))` capped by cash and the weight limit, using the chosen account's balance and rules (default 일반-시스템), ATR(14, Wilder) only for comparison, R:R to the first target, chase warning and refusal when the stop is too far. Risk math lives in `src/lib/risk.ts` (checks: `npx tsx scripts/check-risk.ts`).
+
+### IRP allocation (`/irp`)
+
+Outside the book: an allocation layer with its own assumptions (`IRP_ASSUMPTIONS_VERSION`, editable on the page). Code: `src/lib/irp/rules.ts` (pure, checked by `npx tsx scripts/check-irp.ts`), `store.ts`, `state.ts`, `balance-source.ts`; actions in `src/app/irp-actions.ts`.
+
+- **Buyable products**: KRX-listed ETFs (by code) and unlisted products valued by hand (예금, 펀드). Each has an asset class for the target mix (국내주식 / 미국주식 / 채권 / 안전자산) and a risk/safe class for the risk-asset ceiling, set by the owner (e.g. 채권혼합형 or TDF per the plan's rules). Leveraged, inverse and futures-based products are refused at registration, both by the declared structure and by the name (레버리지, 인버스, 선물, 2X…), and are skipped when importing a backup.
+- **Current weights**: holdings × last price (or the entered value) + cash (counted as 안전자산). Risk-asset weight vs the ceiling (default 70%), room left in KRW, a warning within 5%p of the ceiling and an alert above it.
+- **Stage-adjusted target**: the book's market stage (KOSPI 200 and S&P 500, confirmed closes) maps to a risk-asset target (적극 70 / 축소 60 / 보류 50, 가정값), weighted by the KR/US shares of the strategic mix and capped at the ceiling; the ratios inside risk (국내/미국) and inside safe (채권/안전자산) follow the strategic mix. A stage that could not be loaded counts as 보류.
+- **Rebalance draft**: only classes more than ±3%p (가정값) from target; sells first, then buys funded by cash, sells and an optional new contribution, never pushing risk assets over the ceiling; whole shares at the last price, unlisted products by amount; orders under 100,000원 (가정값) dropped. The owner places the orders; nothing is sent to a broker.
+- **Split investment (분할 투입)**: total, rounds, interval (weekly / 2-weekly / monthly). Each round suggests base × speed, where speed comes from the stage (적극 1.0 / 축소 0.7 / 보류 0.4, 가정값, weighted like the target); what a slow round leaves out is carried forward and stretches the schedule (no catch-up). Executed rounds are recorded with the actual amount.
+- **Balances** are entered by hand for now (`manualIrpSource`). `IrpBalanceSource` in `balance-source.ts` is the seam for a broker adapter (e.g. 한국투자증권 Open API 연금 잔고 조회): it returns cash and holdings read-only, and holdings that match no registered product are listed as unregistered instead of being guessed.
 
 ### Decision record and after-the-fact performance (`/validation`)
 

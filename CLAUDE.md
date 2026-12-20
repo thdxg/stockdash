@@ -2,11 +2,20 @@
 
 # StockDash
 
-US + Korean stock trend dashboard (Next.js 16, shadcn/ui, Korean UI). See README.md for architecture.
+US + Korean stock trend dashboard and one-person investment operations (Next.js 16, shadcn/ui, Korean UI). See README.md for architecture.
 
-## Analysis gold standard: 「차트로 결정한다」
+## Analysis scope: what the book governs and what it does not
 
-All market/stock analysis, scoring, signals and related UI must follow the lessons from the chart-trading book 「차트로 결정한다」, distilled in `docs/chart-lessons/`.
+The app is a one-person investment system with three accounts: **IRP**, **일반-장기** (long-term holdings) and **일반-시스템** (system-trading pilot). Two layers, kept apart:
+
+1. **Chart judgement — governed by 「차트로 결정한다」.** Trend, SMA 20/60/200 position types A–F, market stage and breadth, relative strength, wait flags (관망 플래그), stop and position size, expectancy. Follow `docs/chart-lessons/` exactly (below).
+2. **Everything else — outside the book.** Macro, events and disclosures, asset allocation (e.g. the IRP module), portfolio concentration and risk budgets across accounts. The book is not a source for these: do not cite it as justification and do not add them to `docs/chart-lessons/`. Every threshold in this layer is a 가정값 shown with the label and a version tag (e.g. `IRP_ASSUMPTIONS_VERSION`); changing a number means a new version.
+
+The outside layer may *read* chart-layer outputs (e.g. the IRP risk target uses the market stage), but must never change them: chart decisions, A–F types and wait flags are computed the same way whatever the account or allocation says.
+
+## Analysis gold standard (chart judgement): 「차트로 결정한다」
+
+All chart-judgement analysis, scoring, signals and related UI must follow the lessons from the chart-trading book 「차트로 결정한다」, distilled in `docs/chart-lessons/`.
 When code and those docs disagree, change the code to match the docs.
 
 - Start with `docs/chart-lessons/README.md`: the book's fixed rules plus a prioritized list of where the code currently deviates.
