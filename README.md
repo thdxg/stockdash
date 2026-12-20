@@ -1,1 +1,75 @@
-# stockdash
+# StockDash
+
+A one-page trading dashboard (Korean UI) built with Next.js 16 and shadcn/ui.
+It pulls a year of daily prices for ~90 symbols, analyzes trends, and
+recommends sectors and individual stocks.
+
+## What's on the dashboard
+
+- **Market overview**: S&P 500, Nasdaq 100, Dow, Russell 2000, VIX, 10Y yield, dollar, gold, oil, bitcoin.
+- **Market regime** (Risk-On / Neutral / Risk-Off) from the S&P 500 trend, VIX and breadth.
+- **Sector rotation**: 11 SPDR sector ETFs ranked by a composite score; the top 3 are recommended along with their best stocks.
+- **Top picks**: highest trend scores, with the reasons and risks behind each.
+- **Setups**: gainers, losers, unusual volume, pullbacks in uptrends, near 52-week highs.
+- **Screener**: all tracked stocks, sortable and filterable.
+- **Stock page** (`/stock/AAPL`, or any ticker from the search box): price chart with 50/200-day averages, score breakdown, key stats.
+- **Research notes**: optional agent-written notes (see below).
+
+Colors follow the Korean market convention: red = up, blue = down.
+
+## How the scoring works
+
+`src/lib/analysis.ts`. Each stock gets a 0–100 technical score:
+
+| Part | Points | Rule |
+| --- | --- | --- |
+| Trend | 30 | price > 50-day, price > 200-day, 50-day > 200-day |
+| Momentum | 25 | 3-month return minus the S&P 500's |
+| RSI | 15 | best at 45–65; penalized when overbought |
+| MACD | 15 | histogram positive and rising |
+| 52-week high | 10 | closer to the high scores more |
+| Volume | 5 | up day on above-average volume |
+
+The final score blends in the sector score (85/15). Signals: ≥75 Strong Buy, ≥60 Buy, ≥45 Hold, ≥30 Reduce, else Avoid.
+In a Risk-Off market the Buy thresholds rise by 10 points.
+
+Sector score: relative momentum (40), ETF trend (25), breadth, meaning the share of its stocks above their 50-day average (25), and RSI (10).
+
+These are mechanical trend signals, not financial advice.
+
+## Data and refresh
+
+- Prices come from Yahoo Finance's public chart endpoint (`src/lib/market-data.ts`). It's free and needs no key, but it's unofficial and can be rate-limited or change. To switch to a keyed provider (Polygon, Finnhub, FMP, Tiingo, Alpha Vantage), reimplement `fetchHistory` with the same return shape.
+- The analysis is cached with `'use cache'` + `cacheLife('hours')`, so it reruns at most hourly. The **Refresh** button forces a rerun.
+- Edit the tracked universe in `src/lib/universe.ts`.
+
+## Agent research notes (optional)
+
+The dashboard reads `data/insights.json` if it exists and shows it in the research notes panel. The numbers never depend on it.
+A scheduled Claude task (or any script) can write this file, for example after agents research news, earnings dates and sector catalysts.
+Format (`src/lib/insights.ts`):
+
+```json
+{
+  "generatedAt": "2026-12-21T07:00:00+09:00",
+  "summary": "One-paragraph market summary",
+  "marketNotes": ["..."],
+  "sectors": [{ "sectorId": "tech", "view": "bullish", "note": "..." }],
+  "stocks": [{ "symbol": "NVDA", "sentiment": "bullish", "note": "...", "catalysts": ["Earnings 2/25"] }],
+  "events": [{ "date": "2026-12-23", "title": "PCE inflation", "symbols": [] }],
+  "sources": [{ "title": "...", "url": "https://..." }]
+}
+```
+
+`sectorId` values: `tech, comm, discretionary, staples, financials, health, industrials, energy, materials, utilities, realestate`.
+On Vercel the filesystem is read-only at runtime, so the agent should commit the file to the repo, which triggers a redeploy.
+
+## Develop
+
+```bash
+npm install
+npm run dev     # http://localhost:3000
+npm run build
+```
+
+Deploys to Vercel with no configuration and no environment variables.
