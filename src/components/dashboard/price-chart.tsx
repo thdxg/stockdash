@@ -57,9 +57,32 @@ function resolveColor(el: HTMLElement, cssVar: string, alpha = 1) {
   return `rgba(${r}, ${g}, ${b}, ${((a / 255) * alpha).toFixed(3)})`;
 }
 
+/** Swing high/low (좌우 N봉, ch05); unconfirmed points are 후보 and drawn hollow. */
+export type ChartSwing = { t: number; kind: "high" | "low"; price: number; confirmed: boolean };
+
+/** A held position's exit line (ch27), drawn as a step line from entry. */
+export type ChartOverlayLine = {
+  key: string;
+  label: string;
+  /** CSS variable for the color, e.g. "--down-mark". */
+  color: string;
+  dashed?: boolean;
+  points: { t: number; value: number }[];
+};
+
 const tzFor = (currency: string) => (currency === "KRW" ? "Asia/Seoul" : "America/New_York");
 
-export function PriceChart({ data: raw, currency: currencyProp }: { data: PriceChartPoint[] | LegacyPoint[]; currency?: string }) {
+export function PriceChart({
+  data: raw,
+  currency: currencyProp,
+  swings,
+  overlay,
+}: {
+  data: PriceChartPoint[] | LegacyPoint[];
+  currency?: string;
+  swings?: ChartSwing[];
+  overlay?: ChartOverlayLine[];
+}) {
   const data = useMemo(() => normalize(raw), [raw]);
   const hasOhlc = raw.length > 0 && "o" in raw[0];
   // `currency` should always be passed; the guess only covers callers not yet updated.
@@ -71,6 +94,8 @@ export function PriceChart({ data: raw, currency: currencyProp }: { data: PriceC
   const [log, setLog] = useState(false);
   const [showTable, setShowTable] = useState(false);
   const [visible, setVisible] = useState<Record<MaKey, boolean>>({ sma20: true, sma60: true, sma200: true });
+  const [showSwings, setShowSwings] = useState(true);
+  const [showOverlay, setShowOverlay] = useState(true);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [tipSide, setTipSide] = useState<"left" | "right">("left");
   const { resolvedTheme } = useTheme();
@@ -194,10 +219,44 @@ export function PriceChart({ data: raw, currency: currencyProp }: { data: PriceC
         }),
       );
       const last = data[data.length - 1];
-      if (last.provisional) {
-        lc.createSeriesMarkers(candles, [
-          { time: time(last.t), position: "aboveBar", shape: "arrowDown", color: warning, text: "잠정" },
-        ]);
+      type Marker = Parameters<typeof lc.createSeriesMarkers<Time>>[1] extends (infer M)[] | undefined ? M : never;
+      const markers: Marker[] = [];
+      if (showSwings && swings?.length) {
+        const shown = new Set(data.map((d) => d.t));
+        const sw = col("--muted-foreground", 0.9);
+        for (const p of swings) {
+          if (!shown.has(p.t)) continue;
+          markers.push({
+            time: time(p.t),
+            position: p.kind === "high" ? "aboveBar" : "belowBar",
+            shape: "circle",
+            size: 0.6,
+            color: p.confirmed ? sw : warning,
+            text: p.confirmed ? "" : "후보",
+          });
+        }
+      }
+      if (last.provisional) markers.push({ time: time(last.t), position: "aboveBar", shape: "arrowDown", color: warning, text: "잠정" });
+      if (markers.length) lc.createSeriesMarkers(candles, markers.sort((a, b) => (a.time as number) - (b.time as number)));
+
+      if (showOverlay && overlay?.length) {
+        for (const o of overlay) {
+          if (!o.points.some((p) => p.t >= data[0].t)) continue;
+          const s = chart.addSeries(lc.LineSeries, {
+            color: col(o.color),
+            lineWidth: 2,
+            lineStyle: o.dashed ? lc.LineStyle.Dashed : lc.LineStyle.Solid,
+            lineType: lc.LineType.WithSteps,
+            priceLineVisible: false,
+            lastValueVisible: true,
+            crosshairMarkerVisible: false,
+            title: o.label,
+            priceFormat,
+          });
+          // Only inside the chart's window: earlier points would stretch the time scale (entries before the window).
+          const firstT = data[0].t;
+          s.setData(o.points.filter((p) => p.t >= firstT).map((p) => ({ time: time(p.t), value: p.value })));
+        }
       }
 
       maRefs.current = {};
@@ -256,7 +315,7 @@ export function PriceChart({ data: raw, currency: currencyProp }: { data: PriceC
       chartRef.current = null;
       maRefs.current = {};
     };
-  }, [data, hasOhlc, resolvedTheme, digits, tz, fmt, fmtVol, fmtDate, indexByTime]);
+  }, [data, hasOhlc, resolvedTheme, digits, tz, fmt, fmtVol, fmtDate, indexByTime, swings, overlay, showSwings, showOverlay]);
 
   useEffect(() => {
     if (chartRef.current) applyRange(chartRef.current, data.length, range);
@@ -319,6 +378,34 @@ export function PriceChart({ data: raw, currency: currencyProp }: { data: PriceC
           ))}
         </div>
         <div className="ml-auto flex items-center gap-1">
+          {!!swings?.length && (
+            <button
+              type="button"
+              aria-pressed={showSwings}
+              onClick={() => setShowSwings((v) => !v)}
+              title="스윙 고점·저점 (좌우 N봉, 가정값). 노란 점은 오른쪽 봉이 다 지나지 않은 후보"
+              className={cn(
+                "h-7 rounded-md border px-2 text-[11px] transition-colors",
+                showSwings ? "border-foreground/40 bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              스윙
+            </button>
+          )}
+          {!!overlay?.length && (
+            <button
+              type="button"
+              aria-pressed={showOverlay}
+              onClick={() => setShowOverlay((v) => !v)}
+              title="보유 포지션의 청산 기준선 (손절가·추적선)"
+              className={cn(
+                "h-7 rounded-md border px-2 text-[11px] transition-colors",
+                showOverlay ? "border-foreground/40 bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              청산 기준선
+            </button>
+          )}
           <button
             type="button"
             aria-pressed={log}
@@ -412,6 +499,8 @@ export function PriceChart({ data: raw, currency: currencyProp }: { data: PriceC
       </div>
       <p className="text-[10px] text-muted-foreground">
         일봉 · 빨강 상승 / 파랑 하락 (한국식) · 속이 빈 봉은 장중 잠정(확정 종가 아님) · 이동평균은 종가 단순이동평균(SMA)
+        {!!swings?.length && " · 점 = 스윙 고점(위)·저점(아래), 노란 점은 미확정 후보"}
+        {!!overlay?.length && showOverlay && ` · ${overlay.map((o) => o.label).join("·")}: 보유 포지션 청산 기준선 (종가 기준)`}
         {!hasOhlc && " · 시고저 데이터 없음: 종가만 표시"}
       </p>
       {showTable && <BarTable data={data} fmt={fmt} fmtVol={fmtVol} fmtDate={fmtDate} />}

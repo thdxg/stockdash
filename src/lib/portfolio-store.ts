@@ -2,6 +2,8 @@
 // trades, watchlist). Callers must check access first (portfolio-session.ts).
 // Always read at request time — never from inside a 'use cache' scope.
 
+import { normalizeExitPlan } from "./exits/rules";
+import { normalizeHoldCard } from "./hold/rules";
 import { getDb, type Queryable, type Row } from "./db/client";
 import { SCHEMA_VERSION } from "./db/schema";
 import { rMultiple, rewardRisk } from "./risk";
@@ -171,6 +173,8 @@ function toPosition(r: Row): Position {
     entryReason: str(r.entry_reason),
     notes: str(r.notes),
     status: str(r.status) as "open" | "closed",
+    exitPlan: normalizeExitPlan(json<unknown>(r.exit_plan, {})),
+    holdCard: normalizeHoldCard(json<unknown>(r.hold_card, null)),
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   };
@@ -179,14 +183,16 @@ function toPosition(r: Row): Position {
 const POSITION_COLS = [
   "id", "account_id", "plan_id", "symbol", "name", "market", "currency", "strategy", "entry_date", "entry_price", "initial_qty", "qty",
   "initial_stop", "planned_stop", "stop", "stop_history", "targets", "entry_fees", "entry_reason", "notes", "status",
-  "created_at", "updated_at",
+  "exit_plan", "hold_card", "created_at", "updated_at",
 ] as const;
 
 function positionValues(p: Position): unknown[] {
   return [
     p.id, acct(p.accountId), p.planId, p.symbol, p.name, p.market, p.currency, p.strategy, p.entryDate, p.entryPrice, p.initialQty, p.qty,
     p.initialStop, p.plannedStop, p.stop, JSON.stringify(p.stopHistory ?? []), JSON.stringify(p.targets ?? []),
-    p.entryFees ?? 0, p.entryReason, p.notes, p.status, p.createdAt || new Date().toISOString(),
+    p.entryFees ?? 0, p.entryReason, p.notes, p.status,
+    JSON.stringify(normalizeExitPlan(p.exitPlan)), p.holdCard ? JSON.stringify(normalizeHoldCard(p.holdCard)) : null,
+    p.createdAt || new Date().toISOString(),
     p.updatedAt || new Date().toISOString(),
   ];
 }

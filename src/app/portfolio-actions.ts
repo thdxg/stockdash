@@ -55,6 +55,8 @@ import {
   normalizeSymbol,
 } from "@/lib/portfolio-types";
 import { positionSize } from "@/lib/risk";
+import { DEFAULT_EXIT_PLAN, normalizeExitPlan } from "@/lib/exits/rules";
+import { normalizeHoldCard } from "@/lib/hold/rules";
 import { loadBudgetBundle } from "@/lib/risk-budget/account";
 import type { BudgetBundle } from "@/lib/risk-budget/bundle";
 import { fmtMoney, fmtPx } from "@/components/portfolio/fmt";
@@ -385,6 +387,8 @@ export async function convertPlanAction(_prev: unknown, f: FormData): Promise<Ac
       entryReason: [plan.strategy, plan.stopReason && `손절 근거: ${plan.stopReason}`].filter(Boolean).join(" · "),
       notes: warnings.join("\n"),
       status: "open",
+      exitPlan: { ...DEFAULT_EXIT_PLAN, invalidation: plan.invalidation },
+      holdCard: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -434,6 +438,8 @@ export async function addPositionAction(_prev: unknown, f: FormData): Promise<Ac
       entryReason: text(f, "entryReason"),
       notes: "계획서 없이 등록된 포지션",
       status: "open",
+      exitPlan: DEFAULT_EXIT_PLAN,
+      holdCard: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -462,6 +468,60 @@ export async function updateStopAction(_prev: unknown, f: FormData): Promise<Act
     });
     refresh();
     return { widened };
+  });
+}
+
+/** Exit criteria (ch27): trailing mode, time review, invalidation. Nothing here places an order. */
+export async function updateExitPlanAction(_prev: unknown, f: FormData): Promise<ActionResult<null>> {
+  return guarded(async () => {
+    const p = await getPosition(text(f, "id"));
+    if (!p || p.status !== "open") throw new InvalidInput("열린 포지션이 아닙니다.");
+    const days = optNum(f, "reviewDays");
+    if (days != null && !(days >= 1 && days <= 2000)) throw new InvalidInput("재검토 거래일은 1 이상이어야 합니다.");
+    await upsertPosition({
+      ...p,
+      exitPlan: normalizeExitPlan({ trail: text(f, "trail"), reviewDays: days, invalidation: text(f, "invalidation") }),
+    });
+    refresh();
+    return null;
+  });
+}
+
+/** 보유 판단 카드 (outside the book): the owner's reason, re-judge sentence, cycle and chart conditions. */
+export async function saveHoldCardAction(_prev: unknown, f: FormData): Promise<ActionResult<null>> {
+  return guarded(async () => {
+    const p = await getPosition(text(f, "id"));
+    if (!p || p.status !== "open") throw new InvalidInput("열린 포지션이 아닙니다.");
+    if (f.get("remove") === "1") {
+      await upsertPosition({ ...p, holdCard: null });
+      refresh();
+      return null;
+    }
+    const reason = text(f, "reason");
+    const breakIf = text(f, "breakIf");
+    if (!reason || !breakIf) throw new InvalidInput("보유 이유와 '무엇이 깨지면 다시 판단할지'를 모두 적어야 합니다.");
+    const cycle = reqNum(f, "cycleDays", "점검 주기");
+    const card = normalizeHoldCard({
+      reason,
+      breakIf,
+      cycleDays: cycle,
+      conditions: f.getAll("conditions").map(String),
+      lastReviewed: f.get("reviewed") === "1" ? today() : (p.holdCard?.lastReviewed ?? null),
+    });
+    await upsertPosition({ ...p, holdCard: card });
+    refresh();
+    return null;
+  });
+}
+
+/** Records that the owner reviewed the hold card today (next review = today + cycle). */
+export async function markHoldReviewedAction(id: string): Promise<ActionResult<null>> {
+  return guarded(async () => {
+    const p = await getPosition(id);
+    if (!p || p.status !== "open" || !p.holdCard) throw new InvalidInput("보유 판단 카드가 없습니다.");
+    await upsertPosition({ ...p, holdCard: { ...p.holdCard, lastReviewed: today() } });
+    refresh();
+    return null;
   });
 }
 

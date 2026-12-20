@@ -1,7 +1,9 @@
 // Market data for the private pages: current price, ATR(14) and structural
 // stop candidates per symbol, via the shared data layer (fetchHistory).
 
-import { fetchHistory } from "./market-data";
+import { cacheLife, cacheTag } from "next/cache";
+import { confirmedBars, fetchHistory, type History } from "./market-data";
+import { stopCandidates } from "./exits/rules";
 import { atr } from "./risk";
 
 export type Quote = {
@@ -18,31 +20,25 @@ export type Quote = {
   suggestedStops: { label: string; price: number }[];
 };
 
-function sma(closes: number[], n: number): number | null {
-  if (closes.length < n) return null;
-  let s = 0;
-  for (let i = closes.length - n; i < closes.length; i++) s += closes[i];
-  return s / n;
+/** Two years of daily bars for a held / quoted symbol, shared by quotes and exit criteria. */
+export async function getHistoryCached(symbol: string): Promise<History> {
+  "use cache";
+  cacheLife("minutes");
+  cacheTag("market", `history:${symbol}`);
+  return fetchHistory(symbol, "2y");
 }
 
 export async function getQuote(symbol: string): Promise<Quote | null> {
   try {
-    const h = await fetchHistory(symbol);
+    const h = await getHistoryCached(symbol);
     const bars = h.bars;
     const closes = bars.map((b) => b.c);
     const price = h.price || closes[closes.length - 1];
-    const lowOf = (n: number) => Math.min(...bars.slice(-n).map((b) => b.l));
-    const candidates: { label: string; price: number | null }[] = [
-      { label: "최근 10봉 저점", price: bars.length >= 10 ? lowOf(10) : null },
-      { label: "최근 20봉 저점", price: bars.length >= 20 ? lowOf(20) : null },
-      { label: "SMA20 (종가)", price: sma(closes, 20) },
-      { label: "SMA60 (종가)", price: sma(closes, 60) },
-      { label: "최근 60봉 저점", price: bars.length >= 60 ? lowOf(60) : null },
-    ];
-    const seen = new Set<number>();
-    const suggestedStops = candidates
-      .filter((c): c is { label: string; price: number } => c.price != null && c.price < price)
-      .filter((c) => (seen.has(c.price) ? false : (seen.add(c.price), true)));
+    // Structural candidates on confirmed bars (ch03): swing low, breakout zone, SMA20/60 with a buffer.
+    // The ATR distance is left out here: the calculator shows its own ATR comparison.
+    const suggestedStops = stopCandidates(confirmedBars(h), price, h.currency === "KRW" ? 0 : 2)
+      .filter((c) => !c.comparisonOnly)
+      .map((c) => ({ label: c.label, price: c.price }));
     return {
       symbol: h.symbol,
       name: h.name,

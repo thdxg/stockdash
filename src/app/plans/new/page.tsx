@@ -4,6 +4,9 @@ import { PrivateGate } from "@/components/portfolio/private-gate";
 import { getSettings } from "@/lib/portfolio-store";
 import { PlanForm } from "../plan-form";
 import { loadBudgetBundle } from "@/lib/risk-budget/account";
+import { getStockDetail } from "@/lib/snapshot";
+import { planPrefill } from "@/lib/plan-prefill";
+import { normalizeSymbol } from "@/lib/portfolio-types";
 
 export const metadata = { title: "새 매매계획 · StockDash" };
 
@@ -20,6 +23,12 @@ export default function NewPlanPage({ searchParams }: PageProps<"/plans/new">) {
 async function NewPlan({ searchParams }: { searchParams: PageProps<"/plans/new">["searchParams"] }) {
   const sp = await searchParams;
   const symbol = Array.isArray(sp.symbol) ? sp.symbol[0] : sp.symbol;
-  const [settings, budget] = await Promise.all([getSettings(), loadBudgetBundle().catch(() => null)]);
-  return <PlanForm plan={null} settings={settings} initialSymbol={symbol} budget={budget} />;
+  const from = Array.isArray(sp.from) ? sp.from[0] : sp.from;
+  const [settings, budget, detail] = await Promise.all([
+    getSettings(),
+    loadBudgetBundle().catch(() => null),
+    from === "chart" && symbol ? getStockDetail(normalizeSymbol(symbol)).catch(() => null) : Promise.resolve(null),
+  ]);
+  const prefill = detail ? planPrefill(detail) : null;
+  return <PlanForm plan={null} settings={settings} initialSymbol={symbol} budget={budget} prefill={prefill} />;
 }

@@ -38,6 +38,12 @@ import { RiskBudgetPanel, type BudgetAccountRow } from "@/components/portfolio/r
 import { getRiskBudgetContext } from "@/lib/risk-budget/state";
 import { loadBudgetBundle } from "@/lib/risk-budget/account";
 import type { BudgetBundle } from "@/lib/risk-budget/bundle";
+import { type HoldingEval, evaluateHoldings } from "@/lib/holdings";
+import { holdingAlerts } from "@/lib/alerts/holding-alerts";
+import { today } from "@/lib/portfolio-store";
+import { ExitPanel, ExitStatusBadge, HoldCardPanel } from "@/components/portfolio/holding-panels";
+import { HoldingAlertList } from "@/components/portfolio/holding-alert-list";
+import { ExitPlanDialog, HoldCardDialog } from "@/components/portfolio/holding-dialogs";
 
 export const metadata = { title: "포트폴리오 · StockDash" };
 
@@ -65,11 +71,18 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
     irpLiveValue().catch(() => null),
     getRiskBudgetContext(),
   ]);
-  const budget = calcSymbol ? await loadBudgetBundle(budgetCtx).catch(() => null) : null;
-  const [quotes, calcQuote] = await Promise.all([
+  const needBudget = !!calcSymbol || positions.some((p) => p.holdCard);
+  const budget = needBudget ? await loadBudgetBundle(budgetCtx).catch(() => null) : null;
+  const d = today();
+  const [quotes, calcQuote, evals] = await Promise.all([
     getQuotes([...positions.map((p) => p.symbol), ...watch.map((w) => w.symbol)]),
     calcSymbol ? getQuote(calcSymbol) : Promise.resolve(null),
+    evaluateHoldings(positions, settings, budget, d),
   ]);
+  const evalById = new Map(evals.map((e) => [e.position.id, e]));
+  const alerts = holdingAlerts(evals, d);
+  // Hold cards: every 일반-장기 position (a card is expected there) plus any other position that has one.
+  const holdEvals = evals.filter((e) => e.position.accountId === "general-long" || e.position.holdCard);
   const rows = positions.map((p) => viewPosition(p, quotes.get(p.symbol), settings));
   // One card per account and currency that has a balance or a position.
   const accounts = ACCOUNT_IDS.flatMap((id) =>
@@ -154,7 +167,7 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
             </CardContent>
           </Card>
         ) : (
-          <PositionsTable rows={rows} />
+          <PositionsTable rows={rows} evals={evalById} />
         )}
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
@@ -162,6 +175,33 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
           실제 체결은 더 불리할 수 있습니다.
         </p>
       </Section>
+
+      {positions.length > 0 && (
+        <Section
+          title="청산 기준 (포지션별)"
+          description="초기 손절 · 추적 방식 · 무효화 · 목표 · 시간 기준 재검토를 확정 종가로 점검합니다 (제27장). 상태는 유지 / 재검토 / 청산 기준 도달이며 매도 신호가 아니고, 자동 주문은 없습니다."
+        >
+          <HoldingAlertList alerts={alerts} />
+          <div className="grid gap-3 xl:grid-cols-2">
+            {evals.map((ev) => (
+              <ExitPanel key={ev.position.id} ev={ev} />
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {holdEvals.length > 0 && (
+        <Section
+          title="보유 판단 카드"
+          description="일반-장기 등 장기 보유 종목: 내 판단(보유 이유·다시 판단할 기준·점검 주기)과 차트 관찰 사실을 나눠 봅니다. 책 밖 레이어이며 차트 판정은 바꾸지 않습니다."
+        >
+          <div className="space-y-3">
+            {holdEvals.map((ev) => (
+              <HoldCardPanel key={ev.position.id} ev={ev} />
+            ))}
+          </div>
+        </Section>
+      )}
 
       <Section
         title="보유 종목 이벤트·공시"
@@ -364,7 +404,7 @@ const statusClass: Record<PositionView["status"]["tone"], string> = {
   info: "bg-primary/10 text-primary",
 };
 
-function PositionsTable({ rows }: { rows: PositionView[] }) {
+function PositionsTable({ rows, evals }: { rows: PositionView[]; evals: Map<string, HoldingEval> }) {
   return (
     <Card className="py-0">
       <Table>
@@ -430,9 +470,23 @@ function PositionsTable({ rows }: { rows: PositionView[] }) {
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{fmtP(r.weightPct)}</TableCell>
                 <TableCell>
-                  <Badge variant="secondary" className={cn("font-normal whitespace-nowrap", statusClass[r.status.tone])}>
-                    {r.status.label}
-                  </Badge>
+                  {(() => {
+                    const ex = evals.get(r.p.id)?.exit;
+                    return ex ? (
+                      <div className="space-y-1">
+                        <ExitStatusBadge status={ex.status} />
+                        {r.status.tone !== "ok" && (
+                          <Badge variant="secondary" className={cn("block w-fit font-normal whitespace-nowrap", statusClass[r.status.tone])}>
+                            {r.status.label}
+                          </Badge>
+                        )}
+                      </div>
+                    ) : (
+                      <Badge variant="secondary" className={cn("font-normal whitespace-nowrap", statusClass[r.status.tone])}>
+                        {r.status.label}
+                      </Badge>
+                    );
+                  })()}
                   {r.p.targets.length > 0 && (
                     <div className="mt-1 text-[11px] text-muted-foreground tabular-nums">목표 {r.p.targets.map((t) => fmtPx(t, c)).join(" / ")}</div>
                   )}
@@ -440,6 +494,8 @@ function PositionsTable({ rows }: { rows: PositionView[] }) {
                 <TableCell>
                   <div className="flex items-center justify-end gap-1">
                     <StopDialog p={r.p} />
+                    <ExitPlanDialog p={r.p} />
+                    {r.p.accountId === "general-long" && <HoldCardDialog p={r.p} />}
                     <CloseDialog p={r.p} price={r.price} />
                     <DeletePositionButton id={r.p.id} />
                   </div>

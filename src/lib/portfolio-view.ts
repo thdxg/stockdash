@@ -47,8 +47,8 @@ export function viewPosition(p: Position, q: { price: number; marketTime: number
   let status: PositionView["status"] = { label: "유지", tone: "ok" };
   if (price == null) status = { label: "시세 없음", tone: "info" };
   else if (p.stop == null) status = { label: "손절 미설정", tone: "danger" };
-  else if (price <= p.stop) status = { label: "무효화 — 계획대로 실행", tone: "danger" };
-  else if (q?.atr && price - p.stop < q.atr) status = { label: "무효화 근접 (<1 ATR)", tone: "warn" };
+  else if (price <= p.stop) status = { label: "현재가 ≤ 손절가 (종가 확인)", tone: "danger" };
+  else if (q?.atr && price - p.stop < q.atr) status = { label: "손절가 근접 (<1 ATR)", tone: "warn" };
   else if (p.targets[0] != null && price >= p.targets[0]) status = { label: "목표 구간", tone: "info" };
 
   return {

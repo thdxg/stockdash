@@ -1,4 +1,7 @@
-import { CheckCircle2, CircleMinus, XCircle } from "lucide-react";
+import Link from "next/link";
+import { CheckCircle2, CircleMinus, FileText, XCircle } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { TREND_KO } from "@/lib/swing";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { ASSUMED, STAGE_KO, STANCE_KO, type StockAnalysis } from "@/lib/analysis";
@@ -45,7 +48,12 @@ export function DecisionCard({ detail }: { detail: StockDetail }) {
   const r20 = a.rs[20].excess;
   const p = a.position;
   const pb = a.pullback;
-  const stopDist = a.swingLow != null ? a.swingLow / a.close - 1 : null;
+  const structural = detail.stops.filter((c) => !c.comparisonOnly);
+  const atrStop = detail.stops.find((c) => c.comparisonOnly);
+  const firstStop = pb?.candidate ? { label: "조정 저점", price: pb.low } : structural[0] ?? null;
+  const res = detail.resistance;
+  const rr = firstStop && res && firstStop.price < a.close ? (res.price - a.close) / (a.close - firstStop.price) : null;
+  const fp = (x: number) => x.toLocaleString("ko-KR", { maximumFractionDigits: a.close >= 1000 ? 0 : 2 });
 
   return (
     <Card>
@@ -93,6 +101,9 @@ export function DecisionCard({ detail }: { detail: StockDetail }) {
           >
             {p.label}. 20일선 {slopeWord(a.slope20)}, 60일선 {slopeWord(a.slope60)}, 200일선 {slopeWord(a.slope200)}
             {a.dist20 != null ? ` · 20일선 이격 ${fmtPct(a.dist20)}` : ""} · 52주 종가 고점 대비 {fmtPct(a.fromHigh)}
+            <br />
+            {a.structure ? `${TREND_KO[a.structure]}: ` : ""}
+            {a.structureText}
           </Step>
           <Step n={5} title="진입 조건" tone={pb?.candidate || a.breakoutOnVolume ? "good" : "warn"}>
             {pb?.candidate
@@ -102,17 +113,29 @@ export function DecisionCard({ detail }: { detail: StockDetail }) {
                 : "정의된 셋업(눌림목·거래량 동반 돌파) 미충족"}
           </Step>
           <Step n={6} title="손절 기준" tone="warn">
-            {pb?.candidate
-              ? `조정 저점 ${pb.low.toLocaleString("ko-KR")} (종가 대비 ${fmtPct(pb.low / a.close - 1)})`
-              : a.swingLow != null
-                ? `직전 20일 최저 종가 ${a.swingLow.toLocaleString("ko-KR")} (${fmtPct(stopDist)})`
-                : "구조 저점 없음"}
-            {a.atrPct != null ? ` · ATR(14) ${fmtPct(a.atrPct, 1, false)}` : ""}. 손절가를 먼저 정하고 수량은 그다음.
+            {pb?.candidate && `조정 저점 ${fp(pb.low)} (종가 대비 ${fmtPct(pb.low / a.close - 1)}) · `}
+            {structural.length
+              ? `구조 후보: ${structural.map((c) => `${c.label} ${fp(c.price)} (${fmtPct(c.distPct)})`).join(" / ")}`
+              : "종가 아래 구조 후보 없음"}
+            {atrStop ? ` · ${atrStop.label} ${fp(atrStop.price)}` : ""}.
+            {res
+              ? ` 첫 저항: ${res.label} ${fp(res.price)}${rr != null ? `, 손익비 ${rr.toFixed(2)} (첫 후보 기준)` : ""}.`
+              : " 종가 위 저항 없음 (52주 종가 고점 위)."}{" "}
+            손절가를 먼저 정하고 수량은 그다음.
           </Step>
           <Step n={7} title="판정" tone={d.decision === "review" ? "good" : d.decision === "exclude" ? "bad" : "warn"}>
             {d.decision === "review" ? "보류 사유 없음" : d.flags.length ? `보류 사유 ${d.flags.length}개` : d.summary}
           </Step>
         </ol>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          <p className="text-xs text-muted-foreground">진입가·손절 후보·위험 예산 반영 수량·첫 저항까지 손익비를 채운 계획서 초안 (저장 전 직접 확인)</p>
+          <Button asChild size="sm" variant="outline">
+            <Link href={`/plans/new?symbol=${encodeURIComponent(a.symbol)}&from=chart`}>
+              <FileText /> 계획서 만들기
+            </Link>
+          </Button>
+        </div>
 
         {d.flags.length > 0 && (
           <div className="space-y-2 border-t pt-3">

@@ -16,6 +16,11 @@ import { isKrxCode, primaryLabel, priceDigits, secondaryLabel } from "@/lib/mark
 import { Delta } from "@/components/dashboard/delta";
 import { PriceChart } from "@/components/dashboard/price-chart";
 import { AssumptionTag, DecisionBadge, PositionBadge, ProvisionalTag, ScoreMeter } from "@/components/dashboard/signal-badge";
+import { getAccess } from "@/lib/portfolio-session";
+import { getSettings, listPositions, today } from "@/lib/portfolio-store";
+import { evaluateHoldings, type HoldingEval } from "@/lib/holdings";
+import { loadBudgetBundle } from "@/lib/risk-budget/account";
+import { ExitPanel, GapRiskNote, HoldCardPanel, holdingOverlay } from "@/components/portfolio/holding-panels";
 
 const PART_LABEL: Record<keyof ScoreParts, string> = {
   structure: "가격 구조 (A~F 위치 + 60·200일선 기울기)",
@@ -60,17 +65,10 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
 
   const a = detail.analysis;
   const d = priceDigits(detail.currency);
-  const confirmed = detail.chart.filter((p) => !p.provisional);
-  const lowOf = (n: number) => (confirmed.length >= n ? Math.min(...confirmed.slice(-n).map((p) => p.l)) : null);
-  const suggestedStops = [
-    { label: "최근 10봉 저점", price: lowOf(10) },
-    { label: "최근 20봉 저점", price: lowOf(20) },
-    { label: "최근 60봉 저점", price: lowOf(60) },
-    { label: "20일선", price: a.position.sma20 },
-    { label: "60일선", price: a.position.sma60 },
-  ]
-    .filter((x): x is { label: string; price: number } => x.price != null && x.price < a.price)
-    .filter((x, i, xs) => xs.findIndex((y) => y.price === x.price) === i); // same low across windows: show once
+  // Structural candidates (ch03): swing low, breakout zone, SMA20/60 with a buffer. ATR stays in the calculator's comparison.
+  const suggestedStops = detail.stops.filter((c) => !c.comparisonOnly).map((c) => ({ label: c.label, price: c.price }));
+  const holdings = await heldPositions(a.symbol);
+  const overlay = holdings.flatMap(holdingOverlay);
   const price = (x: number | null) => (x != null ? fmtPrice(x, d) : "—");
   const slope = (x: number | null) => (x == null ? "" : ` (5일 ${fmtPct(x, 2)})`);
   const stats: [string, React.ReactNode][] = [
@@ -147,11 +145,30 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <PriceChart data={detail.chart} currency={detail.currency} />
+            <PriceChart data={detail.chart} currency={detail.currency} swings={detail.swings} overlay={overlay} />
           </CardContent>
         </Card>
         <DecisionCard detail={detail} />
       </div>
+
+      {holdings.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>보유 중: 청산 기준</CardTitle>
+            <CardDescription>
+              차트의 손절가·추적선은 이 포지션의 청산 기준선입니다 (확정 종가 기준). 상태는 계획한 조건의 충족 여부이며 매도 신호가 아니고, 자동 주문은 없습니다.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {holdings.map((ev) => (
+              <div key={ev.position.id} className="space-y-3">
+                <ExitPanel ev={ev} />
+                {(ev.position.holdCard || ev.position.accountId === "general-long") && <HoldCardPanel ev={ev} />}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <EventCard detail={detail} />
 
@@ -275,7 +292,8 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
             손절가를 차트 구조로 먼저 정하고 수량은 그다음에 계산합니다 (제3·26장). ATR은 비교용입니다.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-3">
+          <GapRiskNote gap={detail.gap} trigger={suggestedStops[0]?.price ?? null} currency={detail.currency} krx={isKrxCode(a.symbol)} />
           <PositionCalculator
             symbol={a.symbol}
             name={a.name}
@@ -288,4 +306,21 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
       </Card>
     </div>
   );
+}
+
+/** Open positions in this symbol, only for the signed-in owner (the stock page itself is public). */
+async function heldPositions(symbol: string): Promise<HoldingEval[]> {
+  const access = await getAccess();
+  if (!access.ok) return [];
+  try {
+    const held = (await listPositions("open")).filter((p) => p.symbol === symbol);
+    if (!held.length) return [];
+    const [settings, budget] = await Promise.all([
+      getSettings(),
+      held.some((p) => p.holdCard) ? loadBudgetBundle().catch(() => null) : Promise.resolve(null),
+    ]);
+    return await evaluateHoldings(held, settings, budget, today());
+  } catch {
+    return [];
+  }
 }

@@ -12,6 +12,7 @@
 
 import type { Bar, History } from "./market-data";
 import { atr, change, macd, mean, median, rsi, smaSeries, smaSlope, volatility } from "./indicators";
+import { SWING_ASSUMED, trendStructure, type TrendState } from "./swing";
 import { classifyMaPosition, type MaPosition, type MaPositionCode } from "./ma-position";
 import { nearEvents, offsetLabel, upcomingEvents, type NearEvent } from "./events/classify";
 import { EVENT_KIND_KO, type AlertLevel, type CoverageStatus, type RiskTag, type StockEvents } from "./events/types";
@@ -19,7 +20,7 @@ import { EVENT_KIND_KO, type AlertLevel, type CoverageStatus, type RiskTag, type
 // ---------------------------------------------------------------- 가정값
 
 /** Version tag shown next to every score/threshold ("가정값·미검증"). */
-export const ASSUMPTIONS_VERSION = "가정값 v3";
+export const ASSUMPTIONS_VERSION = "가정값 v4";
 
 /**
  * Every number the rules below use. None of these is validated (ch29): they are
@@ -35,8 +36,8 @@ export const ASSUMED = {
   /** Close crossing SMA20 this many times in `crossLookback` sessions → trend unclear. */
   crossLookback: 20,
   maxCrosses: 4,
-  /** Recent swing low = lowest close over this many prior sessions. */
-  supportLookback: 20,
+  /** Swing highs/lows: 좌우 N봉 (ch05, the book's example N = 3). Replaces the v3 20-day windows. */
+  swingN: SWING_ASSUMED.n,
   /** Failed breakouts: intraday above the prior N-day closing high, close back below. */
   breakoutLookback: 20,
   maxFailedBreakouts: 3,
@@ -49,8 +50,6 @@ export const ASSUMED = {
   /** "Resistance" = highest close of the prior N sessions; breakout needs RVOL ≥ this. */
   resistanceLookback: 60,
   breakoutRvol: 2,
-  /** Index swing structure: compare the last N sessions with the N before. */
-  swingWindow: 20,
   /** Pullback candidate (ch21). */
   pullback: {
     highLookback: 30, // where to look for the recent swing high
@@ -141,7 +140,12 @@ export type Metrics = {
   closeLocation: number | null; // (c − l) / (h − l) of the last confirmed bar
   breakoutOnVolume: boolean; // close above the prior 60-session closing high with RVOL ≥ 2
   breakdownOnVolume: boolean; // close below the prior 60-session closing low with RVOL ≥ 2
-  swingLow: number | null; // lowest close of the prior 20 sessions
+  swingLow: number | null; // last confirmed swing low (좌우 N봉, bar low)
+  swingHigh: number | null; // last confirmed swing high (bar high)
+  structure: TrendState | null; // HH/HL vs LH/LL on confirmed swings (ch05)
+  structureText: string;
+  /** Nearest level above the close: last swing high or the 52-week closing high (ch26 first target). */
+  firstResistance: { price: number; label: string } | null;
   smaCrosses20: number | null; // close crossed SMA20 this many times in 20 sessions
   failedBreakouts: number | null; // in the last 20 sessions; 0 once a breakout holds
   lowerThirdCloses: number | null; // of the last 5 sessions
@@ -285,7 +289,7 @@ export type IndexState = {
   slope60: number | null;
   slope200: number | null;
   change20: number | null;
-  swing: "up" | "down" | "mixed" | null;
+  swing: TrendState | null;
   swingText: string | null;
   facts: string[];
 };
@@ -436,8 +440,14 @@ export function computeMetrics(h: History, bench?: History, sectorEtf?: History)
   const resist = n > R ? Math.max(...closes.slice(n - 1 - R, n - 1)) : null;
   const support = n > R ? Math.min(...closes.slice(n - 1 - R, n - 1)) : null;
   const rvolOk = volumeRatio != null && volumeRatio >= ASSUMED.breakoutRvol;
-  const S = ASSUMED.supportLookback;
-  const swingLow = n > S ? Math.min(...closes.slice(n - 1 - S, n - 1)) : null;
+  const ts = trendStructure(all, close, ASSUMED.swingN, close >= 1000 ? 0 : 2);
+  const swingLow = ts.lastLow?.price ?? null;
+  const swingHigh = ts.lastHigh?.price ?? null;
+  const above = [
+    swingHigh != null && swingHigh > close ? { price: swingHigh, label: "직전 스윙 고점" } : null,
+    high52 > close ? { price: high52, label: "52주 종가 고점" } : null,
+  ].filter((x): x is { price: number; label: string } => x != null);
+  const firstResistance = above.length ? above.reduce((a, b) => (b.price < a.price ? b : a)) : null;
 
   // How often the close crossed SMA20 lately (choppy = trend unclear).
   let smaCrosses20: number | null = null;
@@ -519,6 +529,10 @@ export function computeMetrics(h: History, bench?: History, sectorEtf?: History)
     breakoutOnVolume: resist != null && close > resist && rvolOk,
     breakdownOnVolume: support != null && close < support && rvolOk,
     swingLow,
+    swingHigh,
+    structure: ts.state,
+    structureText: ts.text,
+    firstResistance,
     smaCrosses20,
     failedBreakouts,
     lowerThirdCloses,
@@ -755,7 +769,7 @@ export function decide(m: Metrics, ctx: DecisionContext): StockDecision {
         "지지 이탈",
         p.code === "D" || p.code === "C"
           ? "종가가 60일선 아래"
-          : `종가가 직전 ${ASSUMED.supportLookback}일 최저 종가 아래로 마감`,
+          : `종가가 직전 확정 스윙 저점(좌우 ${ASSUMED.swingN}봉) ${m.swingLow?.toLocaleString("ko-KR")} 아래로 마감`,
         "60일선 위 종가 회복과 직전 저점 위에서 더 높은 저점 형성",
       ),
     );
@@ -776,9 +790,10 @@ export function decide(m: Metrics, ctx: DecisionContext): StockDecision {
       ),
     );
 
-  // Reward vs risk at today's close: stop at the recent swing low, target the 52-week closing high.
+  // Reward vs risk at today's close: stop at the last confirmed swing low (or the pullback low),
+  // target the first resistance above (last swing high or the 52-week closing high, whichever is nearer).
   const stop = m.pullback?.candidate ? m.pullback.low : m.swingLow;
-  const reward = m.high52 > m.close ? m.high52 - m.close : null;
+  const reward = m.firstResistance ? m.firstResistance.price - m.close : null;
   const risk = stop != null && stop < m.close ? m.close - stop : null;
   const rr = reward != null && risk ? reward / risk : null;
   if (m.dist20 != null && m.dist20 > ASSUMED.extendedDist20)
@@ -795,7 +810,7 @@ export function decide(m: Metrics, ctx: DecisionContext): StockDecision {
       flag(
         "poorRR",
         "손익비 불리",
-        `52주 종가 고점까지 여지 ÷ 최근 저점까지 거리 = ${rr.toFixed(2)}`,
+        `첫 저항(${m.firstResistance?.label})까지 여지 ÷ 손절 후보까지 거리 = ${rr.toFixed(2)}`,
         "손익비 1 이상이 되는 가격(조정 후 지지 확인)에서",
       ),
     );
@@ -1067,33 +1082,18 @@ export function computeBreadth(hs: History[]): Breadth {
 /**
  * Index state and market stage (ch02, ch10). The stage rule is a 가정값:
  * - hold (신규 매수 보류): F type, or below a falling 200-day average
- * - active (적극 검토): at/above the 60- and 200-day averages, 60-day rising, swing structure not falling
+ * - active (적극 검토): at/above the 60- and 200-day averages, 60-day rising, swing structure (ch05,
+ *   좌우 N봉) neither falling nor weakening
  * - reduce (규모 줄여 검토): everything in between
  */
 export function assessIndex(h: History, label: string): IndexState {
   const m = computeMetrics(h);
-  const cb = confirmed(h);
-  const W = ASSUMED.swingWindow;
-  let swing: IndexState["swing"] = null;
-  let swingText: string | null = null;
-  if (cb.length >= 2 * W) {
-    const recent = cb.slice(-W).map((b) => b.c);
-    const before = cb.slice(-2 * W, -W).map((b) => b.c);
-    const hi = Math.max(...recent);
-    const lo = Math.min(...recent);
-    const phi = Math.max(...before);
-    const plo = Math.min(...before);
-    swing = hi > phi && lo > plo ? "up" : hi < phi && lo < plo ? "down" : "mixed";
-    const digits = h.price >= 1000 ? 0 : 2;
-    const f = (x: number) => x.toLocaleString("ko-KR", { maximumFractionDigits: digits });
-    swingText = `최근 ${W}일 종가 고점 ${f(hi)}·저점 ${f(lo)} vs 직전 ${W}일 ${f(phi)}·${f(plo)} → ${
-      swing === "up" ? "고점↑·저점↑" : swing === "down" ? "고점↓·저점↓" : "혼재 (횡보 또는 전환 후보)"
-    }. 저점 ${f(lo)} 이탈 시 판단 수정`;
-  }
+  const swing = m.structure;
+  const swingText = m.structureText;
   const p = m.position;
   let stage: MarketStage = "reduce";
   if (p.code === "F" || (p.above200 === false && (m.slope200 ?? 0) < 0)) stage = "hold";
-  else if (p.above60 && p.above200 && (m.slope60 ?? 0) > 0 && swing !== "down") stage = "active";
+  else if (p.above60 && p.above200 && (m.slope60 ?? 0) > 0 && swing !== "down" && swing !== "weakening") stage = "active";
   const word = (s: number | null) =>
     s == null ? "—" : s > ASSUMED.flatSlope ? "상승" : s < -ASSUMED.flatSlope ? "하락" : "횡보";
   const facts = [

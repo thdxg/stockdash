@@ -18,6 +18,7 @@ import { positionSize } from "@/lib/risk";
 import { type BudgetBundle, applyBudget } from "@/lib/risk-budget/bundle";
 import { budgetQtyCap, budgetWarnings } from "@/lib/risk-budget/rules";
 import { BudgetBox } from "@/components/portfolio/budget-box";
+import type { PlanPrefill } from "@/lib/plan-prefill";
 import {
   ACCOUNT_DESC,
   ACCOUNT_IDS,
@@ -39,6 +40,9 @@ import {
   normalizeSymbol,
 } from "@/lib/portfolio-types";
 
+/** Price rounded like the market quotes it: whole won for ≥ 1,000, cents otherwise. */
+const round = (x: number, ref: number) => (ref >= 1000 ? Math.round(x) : Math.round(x * 100) / 100);
+
 const num = (s: string) => {
   const n = Number(s.replace(/,/g, ""));
   return s.trim() === "" || !Number.isFinite(n) ? null : n;
@@ -49,10 +53,13 @@ export function PlanForm({
   settings,
   initialSymbol,
   budget,
+  prefill,
 }: {
   plan: Plan | null;
   settings: Settings;
   initialSymbol?: string;
+  /** Draft from the stock page's decision card (chart layer); the owner edits before saving. */
+  prefill?: PlanPrefill | null;
   /** Risk budget (outside the book); null when it could not be loaded. */
   budget: BudgetBundle | null;
 }) {
@@ -62,11 +69,15 @@ export function PlanForm({
     if (state?.ok) router.push(`/plans#plan-${state.data.id}`);
   }, [state, router]);
 
-  const [symbol, setSymbol] = useState(plan?.symbol ?? initialSymbol ?? "");
-  const [entry, setEntry] = useState(plan?.entry != null ? String(plan.entry) : "");
-  const [stop, setStop] = useState(plan?.stop != null ? String(plan.stop) : "");
-  const [targets, setTargets] = useState(plan?.targets.join(", ") ?? "");
+  const pf = plan ? null : prefill ?? null;
+  const [symbol, setSymbol] = useState(plan?.symbol ?? pf?.symbol ?? initialSymbol ?? "");
+  const [entry, setEntry] = useState(plan?.entry != null ? String(plan.entry) : pf ? String(pf.entry) : "");
+  const [stop, setStop] = useState(plan?.stop != null ? String(plan.stop) : pf?.stop != null ? String(round(pf.stop, pf.entry)) : "");
+  const [stopReason, setStopReason] = useState(plan?.stopReason ?? pf?.stopReason ?? "");
+  const [targets, setTargets] = useState(plan?.targets.join(", ") ?? pf?.targets.map((t) => String(round(t, pf.entry))).join(", ") ?? "");
   const [qty, setQty] = useState(plan?.qty != null ? String(plan.qty) : "");
+  // With a chart draft, the quantity follows the risk-budget calculation until the owner types one.
+  const [qtyTouched, setQtyTouched] = useState(plan != null);
   const [decision, setDecision] = useState<PlanDecision>(plan?.decision ?? "watch");
   const [checks, setChecks] = useState<Record<string, CheckState>>(() =>
     Object.fromEntries(CHECKLIST_STEPS.map((s) => [s.key, plan?.checklist[s.key]?.state ?? "unknown"])),
@@ -100,7 +111,9 @@ export function PlanForm({
       : null;
   const upperUnmet = CHECKLIST_STEPS.slice(0, 5).filter((s) => checks[s.key] === "unmet");
   const unknown = CHECKLIST_STEPS.filter((s) => checks[s.key] === "unknown");
-  const q = num(qty);
+  const autoQty = pf && !qtyTouched && size?.ok ? String(size.qty) : null;
+  const qtyValue = autoQty ?? qty;
+  const q = num(qtyValue);
   const planQty = q ?? (size?.ok ? size.qty : null);
   const budgetWarn =
     applied && e != null && st != null && planQty != null && planQty > 0 && e > st
@@ -121,6 +134,20 @@ export function PlanForm({
   return (
     <form action={action} className="space-y-4">
       {plan && <input type="hidden" name="id" value={plan.id} />}
+      {pf && (
+        <Card size="sm" className="border-dashed">
+          <CardContent className="space-y-1 text-xs text-muted-foreground">
+            <p>
+              <span className="font-medium text-foreground">차트 판정에서 만든 초안</span> · {pf.closeDate} 확정 종가 기준 · {pf.assumptions}
+              <Assumption className="ml-1" />
+            </p>
+            <p>
+              진입가 = 확정 종가, 손절 = 구조 후보(직전 스윙 저점·돌파 구간 하단·20/60일선 완충 순, ATR은 비교용), 목표 = 첫 저항
+              {pf.target ? ` (${pf.target.label})` : ""}, 수량 = 위험 예산 반영 계산값. 체크리스트 상태는 &lsquo;미확인&rsquo;으로 두었습니다: 직접 확인한 뒤 바꾸세요.
+            </p>
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>종목·전략</CardTitle>
@@ -148,10 +175,10 @@ export function PlanForm({
             <Input name="symbol" value={symbol} onChange={(ev) => setSymbol(ev.target.value)} required />
           </Field>
           <Field label="종목명">
-            <Input name="name" defaultValue={plan?.name ?? ""} />
+            <Input name="name" defaultValue={plan?.name ?? pf?.name ?? ""} />
           </Field>
           <Field label="전략 (하나만)" className="sm:col-span-2" hint="실패했다고 다른 전략 이름으로 바꿔 부르지 않습니다.">
-            <NativeSelect name="strategy" defaultValue={plan?.strategy ?? ""}>
+            <NativeSelect name="strategy" defaultValue={plan?.strategy ?? pf?.strategy ?? ""}>
               <option value="">선택</option>
               {STRATEGIES.map((s) => (
                 <option key={s}>{s}</option>
@@ -199,7 +226,7 @@ export function PlanForm({
                   </label>
                 ))}
               </div>
-              <Input name={`note.${s.key}`} defaultValue={plan?.checklist[s.key]?.note ?? ""} placeholder="관찰 사실 (예: 코스피 종가 ≥ SMA60, B60 55%)" />
+              <Input name={`note.${s.key}`} defaultValue={plan?.checklist[s.key]?.note ?? pf?.notes[s.key] ?? ""} placeholder="관찰 사실 (예: 코스피 종가 ≥ SMA60, B60 55%)" />
             </div>
           ))}
           {upperUnmet.length > 0 && (
@@ -230,17 +257,56 @@ export function PlanForm({
               <Input name="targets" value={targets} onChange={(ev) => setTargets(ev.target.value)} />
             </Field>
             <Field label="손절 근거 (차트 구조)" className="sm:col-span-2">
-              <Input name="stopReason" defaultValue={plan?.stopReason ?? ""} placeholder="예: 돌파한 박스 상단 재이탈(종가 기준)" />
+              <Input name="stopReason" value={stopReason} onChange={(ev) => setStopReason(ev.target.value)} placeholder="예: 돌파한 박스 상단 재이탈(종가 기준)" />
             </Field>
             <Field label="수량">
-              <NumInput name="qty" value={qty} onChange={(ev) => setQty(ev.target.value)} />
+              <NumInput
+                name="qty"
+                value={qtyValue}
+                onChange={(ev) => {
+                  setQtyTouched(true);
+                  setQty(ev.target.value);
+                }}
+              />
             </Field>
             <div className="flex items-end">
-              <Button type="button" variant="secondary" className="w-full" disabled={!size?.ok} onClick={() => size && setQty(String(size.qty))}>
+              <Button type="button" variant="secondary" className="w-full" disabled={!size?.ok} onClick={() => {
+                  if (!size) return;
+                  setQtyTouched(true);
+                  setQty(String(size.qty));
+                }}>
                 계산 수량 적용 {size?.ok ? `(${fmtQty(size.qty)})` : ""}
               </Button>
             </div>
           </div>
+          {pf && pf.stopOptions.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-[11px] text-muted-foreground">손절 후보 (차트 구조 · {pf.closeDate} 종가 기준) — 눌러서 적용</p>
+              <div className="flex flex-wrap gap-1.5">
+                {pf.stopOptions.map((c) => {
+                  const v = String(round(c.price, pf.entry));
+                  return (
+                    <button
+                      key={c.id + c.label}
+                      type="button"
+                      onClick={() => {
+                        setStop(v);
+                        setStopReason(`${c.label}: ${c.basis}`);
+                      }}
+                      title={c.basis}
+                      className={cn(
+                        "rounded-md border px-2 py-1 text-xs tabular-nums transition-colors hover:bg-muted",
+                        stop === v && "border-primary bg-primary/5",
+                        c.comparisonOnly && "border-dashed text-muted-foreground",
+                      )}
+                    >
+                      {c.label} {Number(v).toLocaleString("ko-KR")} ({(c.distPct * 100).toFixed(1)}%)
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {size && (
             <div className="rounded-lg bg-muted/60 p-3 text-sm">
               {size.refusal ? (
@@ -291,7 +357,7 @@ export function PlanForm({
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
           <Field label="무효화·재검토 조건" hint="가설이 맞다면 무엇을 보게 되고, 무엇이 나오면 버리는가" className="sm:col-span-2">
-            <Textarea name="invalidation" defaultValue={plan?.invalidation ?? ""} />
+            <Textarea name="invalidation" defaultValue={plan?.invalidation ?? pf?.invalidation ?? ""} />
           </Field>
           <Field label="주문 취소·보류 조건" className="sm:col-span-2">
             <Textarea name="cancelConditions" defaultValue={plan?.cancelConditions ?? ""} placeholder="예: 시초가가 허용 최대 진입가 위, 시장 60일선 이탈, 실적 발표 전" />

@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -200,6 +200,15 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
          PRIMARY KEY (trade_date, market, index_symbol)
        )`,
       `CREATE INDEX IF NOT EXISTS risk_budget_snapshots_market_date_idx ON risk_budget_snapshots (market, trade_date)`,
+    ],
+  },
+  {
+    version: 6,
+    statements: [
+      // Exit criteria per position (ch27): trailing mode, time review, invalidation in words.
+      `ALTER TABLE positions ADD COLUMN IF NOT EXISTS exit_plan jsonb NOT NULL DEFAULT '{}'::jsonb`,
+      // 보유 판단 카드 (outside the book): reason, what would make the owner re-judge, cycle, chart conditions.
+      `ALTER TABLE positions ADD COLUMN IF NOT EXISTS hold_card jsonb`,
     ],
   },
 ];

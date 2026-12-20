@@ -1,3 +1,5 @@
+import { type GapStats, type StopCandidate, gapStats, stopCandidates } from "./exits/rules";
+import { swingPoints } from "./swing";
 import { cacheLife, cacheTag } from "next/cache";
 import {
   ASSUMPTIONS_VERSION,
@@ -217,6 +219,14 @@ export type StockDetail = {
   assumptions: string;
   events: StockEvents; // full event list, coverage, risk tags and links (outside the book)
   eventsVersion: string;
+  /** Swing highs/lows (좌우 N봉) inside the chart window; unconfirmed = 후보 (ch05). */
+  swings: { t: number; kind: "high" | "low"; price: number; confirmed: boolean }[];
+  /** Structural stop candidates below the last confirmed close (ch03); ATR one is comparison only. */
+  stops: StopCandidate[];
+  /** Nearest resistance above the close: last swing high or the 52-week closing high (ch26). */
+  resistance: { price: number; label: string } | null;
+  /** Last year's opening gaps (ch27): 손절가 ≠ 체결가. */
+  gap: GapStats | null;
 };
 
 /** Full analysis for one ticker, including ones outside the tracked universe. */
@@ -280,12 +290,18 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
   });
 
   // Show one year; the extra year warms up the 200-day average and its slope.
+  const shown = chart.slice(-252);
+  const firstT = shown[0]?.t ?? 0;
+  const digits = h.currency === "KRW" ? 0 : 2;
+  const swings = swingPoints(cb)
+    .filter((p) => p.t >= firstT)
+    .map((p) => ({ t: p.t, kind: p.kind, price: p.price, confirmed: p.confirmed }));
   return {
     analysis,
     benchmarkLabel: benchLabel,
     exchange: h.exchange,
     currency: h.currency,
-    chart: chart.slice(-252),
+    chart: shown,
     index,
     sector: sec
       ? { name: sec.name, etf: sec.etf, rank: sec.rank, stance: sec.stance, score: sec.score, count: snapshot.sectors.length }
@@ -294,5 +310,9 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
     assumptions: snapshot.assumptions,
     events,
     eventsVersion: EVENTS_ASSUMPTIONS_VERSION,
+    swings,
+    stops: stopCandidates(cb, analysis.close, digits),
+    resistance: analysis.firstResistance,
+    gap: gapStats(cb),
   };
 }

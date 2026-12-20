@@ -1,6 +1,9 @@
 // Shared types and constants for the private operations side (settings, plans,
 // positions, journal, watchlist). Pure module: safe to import from client components.
 
+import type { ExitPlan } from "./exits/rules";
+import type { HoldCard } from "./hold/rules";
+
 export type Market = "kr" | "us";
 
 export const MARKET_LABEL: Record<Market, string> = { kr: "한국", us: "미국" };
@@ -367,6 +370,10 @@ export type Position = {
   entryReason: string;
   notes: string;
   status: "open" | "closed";
+  /** Exit criteria (ch27): trailing mode, time review, invalidation. */
+  exitPlan: ExitPlan;
+  /** 보유 판단 카드 (outside the book); null = none. */
+  holdCard: HoldCard | null;
   createdAt: string;
   updatedAt: string;
 };
