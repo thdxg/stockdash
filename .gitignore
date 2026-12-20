@@ -42,3 +42,4 @@ next-env.d.ts
 
 # local embedded database (PGlite) for dev without DATABASE_URL
 /.data/
+.claude/worktrees/

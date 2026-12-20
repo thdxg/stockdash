@@ -7,6 +7,8 @@ import { getStockDetail } from "@/lib/snapshot";
 import { SCORE_MAX, type ScoreParts } from "@/lib/analysis";
 import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
 import { DecisionCard } from "@/components/analysis/decision-card";
+import { WatchToggle } from "@/components/analysis/watch-toggle";
+import { PositionCalculator } from "@/components/portfolio/position-calculator";
 import { RsTable } from "@/components/analysis/rs-table";
 import { isKrxCode, primaryLabel, priceDigits, secondaryLabel } from "@/lib/markets";
 import { Delta } from "@/components/dashboard/delta";
@@ -56,6 +58,17 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
 
   const a = detail.analysis;
   const d = priceDigits(detail.currency);
+  const confirmed = detail.chart.filter((p) => !p.provisional);
+  const lowOf = (n: number) => (confirmed.length >= n ? Math.min(...confirmed.slice(-n).map((p) => p.l)) : null);
+  const suggestedStops = [
+    { label: "최근 10봉 저점", price: lowOf(10) },
+    { label: "최근 20봉 저점", price: lowOf(20) },
+    { label: "최근 60봉 저점", price: lowOf(60) },
+    { label: "20일선", price: a.position.sma20 },
+    { label: "60일선", price: a.position.sma60 },
+  ]
+    .filter((x): x is { label: string; price: number } => x.price != null && x.price < a.price)
+    .filter((x, i, xs) => xs.findIndex((y) => y.price === x.price) === i); // same low across windows: show once
   const price = (x: number | null) => (x != null ? fmtPrice(x, d) : "—");
   const slope = (x: number | null) => (x == null ? "" : ` (5일 ${fmtPct(x, 2)})`);
   const stats: [string, React.ReactNode][] = [
@@ -103,6 +116,7 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
             <h1 className={isKrxCode(a.symbol) ? "text-3xl font-semibold" : "font-mono text-3xl font-semibold"}>{primaryLabel(a)}</h1>
             <PositionBadge position={a.position} className="text-sm" />
             <DecisionBadge decision={a.decision.decision} marketOverride={a.decision.marketOverride} className="text-sm" />
+            <WatchToggle symbol={a.symbol} name={a.name} />
           </div>
           <p className="text-muted-foreground">
             {secondaryLabel(a)} · {detail.exchange}
@@ -248,6 +262,25 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>손절·수량 계산</CardTitle>
+          <CardDescription>
+            손절가를 차트 구조로 먼저 정하고 수량은 그다음에 계산합니다 (제3·26장). ATR은 비교용입니다.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <PositionCalculator
+            symbol={a.symbol}
+            name={a.name}
+            price={a.price}
+            currency={detail.currency}
+            atr={a.atr14}
+            suggestedStops={suggestedStops}
+          />
+        </CardContent>
+      </Card>
     </div>
   );
 }
