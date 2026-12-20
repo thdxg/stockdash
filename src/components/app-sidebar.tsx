@@ -3,76 +3,101 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LineChart } from "lucide-react";
+import { Keyboard, LineChart } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
-import { NAV, isActive } from "@/lib/nav";
+import { Kbd } from "@/components/ui/kbd";
+import { useCommand } from "@/components/shell/command-provider";
+import { NAV_GROUPS, isActive } from "@/lib/nav";
 
 /** Desktop navigation. On mobile the bottom tab bar is used instead. */
 export function AppSidebar() {
+  const { openHelp } = useCommand();
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader>
+      <SidebarHeader className="h-12 justify-center border-b border-sidebar-border py-0">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" asChild>
+            <SidebarMenuButton asChild className="h-9">
               <Link href="/">
-                <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                  <LineChart className="size-4" />
+                <div className="flex aspect-square size-6 items-center justify-center rounded-md bg-primary text-primary-foreground">
+                  <LineChart className="size-3.5" />
                 </div>
                 <div className="grid flex-1 text-left leading-tight">
-                  <span className="font-semibold">StockDash</span>
-                  <span className="text-xs text-muted-foreground">미국·한국 주식 추세 분석</span>
+                  <span className="text-sm font-semibold tracking-tight">StockDash</span>
+                  <span className="text-[10px] text-muted-foreground">1인 운용 터미널 · 미국·한국</span>
                 </div>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <Suspense fallback={<NavMenu pathname="" />}>
-              <NavMenuWithPath />
-            </Suspense>
-          </SidebarGroupContent>
-        </SidebarGroup>
+      <SidebarContent className="gap-0 py-1">
+        <Suspense fallback={<NavGroups pathname="" />}>
+          <NavGroupsWithPath />
+        </Suspense>
       </SidebarContent>
-      <SidebarFooter className="text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-        <p className="px-2 pb-1">데이터: Yahoo Finance, 선물·수급은 네이버 증권 (지연 가능). 투자 권유가 아닙니다.</p>
+      <SidebarFooter className="gap-1 border-t border-sidebar-border">
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton size="sm" tooltip="키보드 단축키 (?)" onClick={openHelp} className="text-muted-foreground">
+              <Keyboard />
+              <span>단축키</span>
+              <Kbd className="ml-auto group-data-[collapsible=icon]:hidden">?</Kbd>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+        <p className="px-2 pb-1 text-[10px] leading-snug text-muted-foreground group-data-[collapsible=icon]:hidden">
+          시세 지연 가능 · 투자 권유 아님 · 임계값은 가정값(검증 전)
+        </p>
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   );
 }
 
-function NavMenuWithPath() {
-  return <NavMenu pathname={usePathname()} />;
+function NavGroupsWithPath() {
+  return <NavGroups pathname={usePathname()} />;
 }
 
-function NavMenu({ pathname }: { pathname: string }) {
-  return (
-    <SidebarMenu>
-      {NAV.map((item) => (
-        <SidebarMenuItem key={item.href}>
-          <SidebarMenuButton asChild isActive={isActive(pathname, item.href)} tooltip={item.label}>
-            <Link href={item.href}>
-              <item.icon />
-              <span>{item.title}</span>
-            </Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      ))}
-    </SidebarMenu>
-  );
+function NavGroups({ pathname }: { pathname: string }) {
+  return NAV_GROUPS.map((g) => (
+    <SidebarGroup key={g.id} className="py-1">
+      <SidebarGroupLabel className="h-6 text-[11px] tracking-wide">{g.label}</SidebarGroupLabel>
+      <SidebarGroupContent>
+        <SidebarMenu className="gap-0.5">
+          {g.items.map((item) => {
+            const active = isActive(pathname, item.href);
+            return (
+              <SidebarMenuItem key={item.href}>
+                <SidebarMenuButton
+                  asChild
+                  size="sm"
+                  isActive={active}
+                  tooltip={`${item.title} (G ${item.key.toUpperCase()})`}
+                  className="h-8 data-[active=true]:font-semibold"
+                >
+                  <Link href={item.href} aria-current={active ? "page" : undefined}>
+                    <item.icon />
+                    <span>{item.title}</span>
+                  </Link>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            );
+          })}
+        </SidebarMenu>
+      </SidebarGroupContent>
+    </SidebarGroup>
+  ));
 }

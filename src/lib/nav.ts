@@ -1,17 +1,61 @@
-import { Activity, House, Layers, ListFilter, Star, type LucideIcon } from "lucide-react";
+import {
+  Activity,
+  BookOpenText,
+  Briefcase,
+  ClipboardList,
+  House,
+  Layers,
+  ListFilter,
+  Settings,
+  Star,
+  type LucideIcon,
+} from "lucide-react";
 
-export type NavItem = { href: string; label: string; title: string; icon: LucideIcon };
+export type NavItem = {
+  href: string;
+  /** Short label (mobile tab bar, collapsed sidebar tooltip). */
+  label: string;
+  /** Page title shown in the header and the expanded sidebar. */
+  title: string;
+  icon: LucideIcon;
+  /** Second key of the `g <key>` go-to shortcut. */
+  key: string;
+};
 
-export const NAV: NavItem[] = [
-  { href: "/", label: "홈", title: "마켓 대시보드", icon: House },
-  { href: "/sectors", label: "섹터", title: "섹터 분석", icon: Layers },
-  { href: "/picks", label: "추천", title: "추천 종목", icon: Star },
-  { href: "/screener", label: "스크리너", title: "종목 스크리너", icon: ListFilter },
-  { href: "/derivatives", label: "선물·옵션", title: "선물·옵션·외국인 수급", icon: Activity },
+export type NavGroup = { id: "market" | "ops"; label: string; items: NavItem[] };
+
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    id: "market",
+    label: "시장",
+    items: [
+      { href: "/", label: "홈", title: "마켓 대시보드", icon: House, key: "h" },
+      { href: "/sectors", label: "섹터", title: "섹터 분석", icon: Layers, key: "e" },
+      { href: "/picks", label: "추천", title: "추천 종목", icon: Star, key: "r" },
+      { href: "/screener", label: "스크리너", title: "종목 스크리너", icon: ListFilter, key: "s" },
+      { href: "/derivatives", label: "선물·옵션", title: "선물·옵션·외국인 수급", icon: Activity, key: "d" },
+    ],
+  },
+  {
+    id: "ops",
+    label: "운용",
+    items: [
+      { href: "/portfolio", label: "포트폴리오", title: "포트폴리오", icon: Briefcase, key: "p" },
+      { href: "/plans", label: "매매계획", title: "매매계획", icon: ClipboardList, key: "l" },
+      { href: "/journal", label: "매매일지", title: "매매일지", icon: BookOpenText, key: "j" },
+      { href: "/settings", label: "설정", title: "설정", icon: Settings, key: "," },
+    ],
+  },
 ];
 
+/** Every nav item, in display order. */
+export const NAV: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
+
+/** Items pinned to the mobile tab bar (the rest live in the 더보기 sheet). */
+export const MOBILE_PRIMARY = ["/", "/screener", "/derivatives", "/portfolio"];
+
 export function isActive(pathname: string, href: string) {
-  return href === "/" ? pathname === "/" : pathname.startsWith(href);
+  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export function titleFor(pathname: string) {
