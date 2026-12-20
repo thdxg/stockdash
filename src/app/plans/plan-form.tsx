@@ -15,6 +15,9 @@ import { Field, NumInput, ResultMessage } from "@/components/portfolio/form-bits
 import { fmtMoney, fmtP, fmtQty } from "@/components/portfolio/fmt";
 import { savePlanAction } from "@/app/portfolio-actions";
 import { positionSize } from "@/lib/risk";
+import { type BudgetBundle, applyBudget } from "@/lib/risk-budget/bundle";
+import { budgetQtyCap, budgetWarnings } from "@/lib/risk-budget/rules";
+import { BudgetBox } from "@/components/portfolio/budget-box";
 import {
   ACCOUNT_DESC,
   ACCOUNT_IDS,
@@ -41,7 +44,18 @@ const num = (s: string) => {
   return s.trim() === "" || !Number.isFinite(n) ? null : n;
 };
 
-export function PlanForm({ plan, settings, initialSymbol }: { plan: Plan | null; settings: Settings; initialSymbol?: string }) {
+export function PlanForm({
+  plan,
+  settings,
+  initialSymbol,
+  budget,
+}: {
+  plan: Plan | null;
+  settings: Settings;
+  initialSymbol?: string;
+  /** Risk budget (outside the book); null when it could not be loaded. */
+  budget: BudgetBundle | null;
+}) {
   const [state, action, pending] = useActionState(savePlanAction, null);
   const router = useRouter();
   useEffect(() => {
@@ -67,11 +81,14 @@ export function PlanForm({ plan, settings, initialSymbol }: { plan: Plan | null;
   const e = num(entry);
   const st = num(stop);
   const t1 = num(targets.split(/[\s,/]+/)[0] ?? "");
+  // 일반-시스템: the per-trade risk is the account rule × the risk budget multiple (outside the book).
+  const applied = symbol.trim() ? applyBudget(budget, normalizeSymbol(symbol), account, rules) : null;
+  const riskPct = applied?.mode === "enforce" ? applied.limits.riskPerTradePct : rules.riskPerTradePct;
   const size =
     e != null && st != null
       ? positionSize({
           equity: bal.equity,
-          riskPct: rules.riskPerTradePct,
+          riskPct,
           entry: e,
           stop: st,
           cash: bal.cash || null,
@@ -84,6 +101,22 @@ export function PlanForm({ plan, settings, initialSymbol }: { plan: Plan | null;
   const upperUnmet = CHECKLIST_STEPS.slice(0, 5).filter((s) => checks[s.key] === "unmet");
   const unknown = CHECKLIST_STEPS.filter((s) => checks[s.key] === "unknown");
   const q = num(qty);
+  const planQty = q ?? (size?.ok ? size.qty : null);
+  const budgetWarn =
+    applied && e != null && st != null && planQty != null && planQty > 0 && e > st
+      ? budgetWarnings({
+          equity: bal.equity,
+          plannedLoss: (e - st) * planQty,
+          positionValue: e * planQty,
+          usage: applied.usage,
+          limits: applied.limits,
+          levelLabel: applied.index.budget.label,
+        })
+      : [];
+  const qtyCap =
+    applied && e != null && st != null && e > st
+      ? budgetQtyCap({ equity: bal.equity, entry: e, perShareRisk: e - st, usage: applied.usage, limits: applied.limits, fractional: market === "us" && settings.fractionalUs })
+      : null;
 
   return (
     <form action={action} className="space-y-4">
@@ -214,7 +247,14 @@ export function PlanForm({ plan, settings, initialSymbol }: { plan: Plan | null;
                 <p className="text-destructive">{size.refusal}</p>
               ) : (
                 <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  <Kv k={<>위험 예산 ({rules.riskPerTradePct}%) <Assumption /></>} v={fmtMoney(size.riskBudget, currency)} />
+                  <Kv
+                    k={
+                      <>
+                        위험 예산 ({riskPct}%{riskPct !== rules.riskPerTradePct ? ` = ${rules.riskPerTradePct}% × ${applied?.limits.riskMult}` : ""}) <Assumption />
+                      </>
+                    }
+                    v={fmtMoney(size.riskBudget, currency)}
+                  />
                   <Kv k="계산 수량 (최솟값)" v={`${fmtQty(size.qty)}주 · ${size.binding === "risk" ? "위험" : size.binding === "cash" ? "현금" : "비중"} 기준`} />
                   <Kv k="손절 거리" v={fmtP(size.stopDistancePct)} />
                   <Kv k="손익비 (첫 목표)" v={size.rr != null ? `${size.rr.toFixed(2)} : 1` : "—"} />
@@ -230,6 +270,17 @@ export function PlanForm({ plan, settings, initialSymbol }: { plan: Plan | null;
                 <p className="mt-1 text-xs text-destructive">입력 수량이 계산 수량({fmtQty(size.qty)})보다 많습니다 — 위험 예산 초과.</p>
               )}
             </div>
+          )}
+          {accountOk && symbol.trim() && (
+            <BudgetBox
+              applied={applied}
+              bundle={budget}
+              account={account}
+              currency={currency}
+              equity={bal.equity}
+              warnings={budgetWarn}
+              qtyCap={qtyCap}
+            />
           )}
         </CardContent>
       </Card>

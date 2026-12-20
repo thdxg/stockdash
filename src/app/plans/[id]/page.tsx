@@ -4,6 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PrivateGate } from "@/components/portfolio/private-gate";
 import { getPlan, getSettings } from "@/lib/portfolio-store";
 import { PlanForm } from "../plan-form";
+import { loadBudgetBundle } from "@/lib/risk-budget/account";
 
 export const metadata = { title: "매매계획 편집 · StockDash" };
 
@@ -19,7 +20,7 @@ export default function EditPlanPage({ params }: PageProps<"/plans/[id]">) {
 
 async function EditPlan({ params }: { params: PageProps<"/plans/[id]">["params"] }) {
   const { id } = await params;
-  const [plan, settings] = await Promise.all([getPlan(id), getSettings()]);
+  const [plan, settings, budget] = await Promise.all([getPlan(id), getSettings(), loadBudgetBundle().catch(() => null)]);
   if (!plan) notFound();
   if (plan.status === "executed" || plan.status === "cancelled") {
     return (
@@ -28,5 +29,5 @@ async function EditPlan({ params }: { params: PageProps<"/plans/[id]">["params"]
       </p>
     );
   }
-  return <PlanForm plan={plan} settings={settings} />;
+  return <PlanForm plan={plan} settings={settings} budget={budget} />;
 }

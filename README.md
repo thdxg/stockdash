@@ -69,6 +69,19 @@ These are unvalidated rules, not financial advice.
 
 Checks: `npx tsx scripts/check-events.ts`.
 
+## Macro context, risk budget and the pre-market note (outside the book)
+
+Stage 3 of the outside layer. Every threshold below is a 가정값 tagged `RISK_BUDGET_ASSUMPTIONS_VERSION` (`위험예산 가정값 v1`, `src/lib/risk-budget/version.ts`); changing a number means a new version. Nothing here changes A–F types, wait flags or 매수 검토/관망/배제: the layer only *reads* the market stage. Checks: `npx tsx scripts/check-risk-budget.ts`.
+
+- **Macro context card** (home, both markets; `src/lib/macro/`): US 10Y (`^TNX`) and 2Y (Naver bond page `US2YT=RR`, ~300 sessions; Yahoo's `2YY=F` returns one bar or a few months at random), dollar index, USD/KRW, HYG/IEF and HYG/LQD (credit-spread proxies: ETF price ratios, not spreads), copper/gold, WTI, VIX. For each: position vs its 20/60/200-day averages, 1/4/12-week change (yields in bp, others in %), 1-year percentile (252 sessions). Facts only, no direction words. Ratios use only dates both legs have; FX weekend stubs are dropped.
+- **Context flags**: 신용 스트레스 = HYG/IEF below its 60-day average and 4-week change ≤ −1.5%; 달러 급등 = USD/KRW 1-week ≥ +1.5% or 4-week ≥ +3%; 금리 급변 = |10Y 1-week| ≥ 20bp or |4-week| ≥ 40bp. Each shows its rule and the observed numbers; missing data is 미확인, never "off".
+- **Risk budget** (`src/lib/risk-budget/`): per index (S&P 500; 코스피200 and 코스닥 separately) the stage sets a level (적극 → 정상 100%/1.0×, 축소 → 70%/0.7×, 보류 or unknown → 방어 50%/0.5×); one raised flag steps down once, two or more → 방어; high volatility (VIX ≥ 25, Korea: benchmark 20-day realized ≥ 25%/yr) steps down once. Outputs per account and currency: max gross exposure (% of equity), per-trade risk = account rule × multiple, open-risk ceiling = account rule × multiple. The connection table is shown on `/portfolio`.
+  - **일반-시스템**: the position calculator and the plan form start from the multiplied risk %, show the largest quantity inside the budget and warn when the trade exceeds the per-trade, open-risk or exposure limit.
+  - **일반-장기**: comparison only (current exposure vs the budget).
+  - **IRP**: the stage target is unchanged; the flags are shown next to it on `/irp`.
+- **Daily record**: the decision cron (`/api/cron/record-decisions`) also writes `risk_budget_snapshots` (schema v5: one row per trade date, market and index; confirmed closes only, same skip/overwrite rules as `decision_snapshots`). `/validation` shows 5/20/60-day index returns after each budget level and each flag count.
+- **장전 3문장** (Korean home, `src/lib/premarket/`): the previous US session's indexes (SPY/QQQ/IWM), the two strongest and weakest sector ETFs vs SPY (11 SPDRs, SOXX, LIT), and the Korean sectors linked to them by the editable `US_KR_LINKS` table. Before the KRX session they are 확인 대기; once Korea trades, a linked sector ETF that beats/trails KODEX 200 by ≥ 0.3%p in the expected direction is 확인, the opposite 불일치, in between 불분명 (intraday values marked 장중 잠정).
+
 ## Futures, options and foreign flows (`/derivatives`)
 
 `src/lib/naver.ts` fetches from Naver's mobile stock API (`m.stock.naver.com`, free, no key, unofficial; futures 20 min delayed). KRX's data portal now requires a login, and Yahoo has no Korean derivatives or flow data. `src/lib/derivatives.ts` does the analysis, following chapters 17–18 of the book:

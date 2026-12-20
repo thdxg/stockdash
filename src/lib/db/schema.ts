@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -173,6 +173,33 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
       // Disclosure coverage the decision was made with: checked / partial / unknown (공시 미확인).
       // The ch25 'event' wait flag itself is stored in wait_flags like every other flag.
       `ALTER TABLE decision_snapshots ADD COLUMN IF NOT EXISTS event_check text`,
+    ],
+  },
+  {
+    version: 5,
+    statements: [
+      // Daily risk budget per index (outside the book), so /validation can show later market
+      // returns by budget level. One row per (trade date, market, index); re-running the same day overwrites.
+      `CREATE TABLE IF NOT EXISTS risk_budget_snapshots (
+         trade_date text NOT NULL,
+         market text NOT NULL,
+         index_symbol text NOT NULL,
+         index_label text NOT NULL,
+         index_close double precision,
+         market_stage text,
+         vol_kind text,
+         vol_value double precision,
+         high_vol boolean,
+         flags jsonb NOT NULL DEFAULT '{}'::jsonb,
+         flag_count integer NOT NULL,
+         level integer NOT NULL CHECK (level IN (0, 1, 2)),
+         exposure_pct double precision NOT NULL,
+         risk_mult double precision NOT NULL,
+         assumptions_version text NOT NULL,
+         created_at timestamptz NOT NULL DEFAULT now(),
+         PRIMARY KEY (trade_date, market, index_symbol)
+       )`,
+      `CREATE INDEX IF NOT EXISTS risk_budget_snapshots_market_date_idx ON risk_budget_snapshots (market, trade_date)`,
     ],
   },
 ];

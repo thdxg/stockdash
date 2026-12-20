@@ -31,6 +31,9 @@ import { fmtMoney, fmtP, fmtPx, fmtQty } from "@/components/portfolio/fmt";
 import { type CalculatorSettings, createPlanFromCalculator, getCalculatorSettings } from "@/app/portfolio-actions";
 import { chaseCheck, gapScenarios, positionSize } from "@/lib/risk";
 import { ACCOUNT_LABEL, DEFAULT_ACCOUNT, DEFAULT_SETTINGS, marketOf } from "@/lib/portfolio-types";
+import { applyBudget } from "@/lib/risk-budget/bundle";
+import { budgetQtyCap, budgetWarnings } from "@/lib/risk-budget/rules";
+import { BudgetBox } from "@/components/portfolio/budget-box";
 
 export type PositionCalculatorProps = {
   symbol: string;
@@ -109,8 +112,17 @@ function CalculatorBody({
   const digits = currency === "KRW" ? 0 : 2;
   const round = (x: number) => (digits === 0 ? String(Math.round(x)) : x.toFixed(2));
 
+  const account = settings?.account ?? DEFAULT_ACCOUNT;
+  const baseRules = DEFAULT_SETTINGS.accounts[account].rules;
+  // Risk budget (outside the book): 일반-시스템 starts from the per-trade risk × the budget multiple.
+  const applied = applyBudget(settings?.budget, symbol, account, {
+    riskPerTradePct: settings?.riskPerTradePct ?? baseRules.riskPerTradePct,
+    maxOpenRiskPct: settings?.maxOpenRiskPct ?? baseRules.maxOpenRiskPct,
+  });
   const [equity, setEquity] = useState(settings?.equity ? String(settings.equity) : "");
-  const [riskPct, setRiskPct] = useState(String(settings?.riskPerTradePct ?? DEFAULT_SETTINGS.accounts[DEFAULT_ACCOUNT].rules.riskPerTradePct));
+  const [riskPct, setRiskPct] = useState(
+    String(applied?.mode === "enforce" ? applied.limits.riskPerTradePct : (settings?.riskPerTradePct ?? baseRules.riskPerTradePct)),
+  );
   const [cash, setCash] = useState(settings?.cash ? String(settings.cash) : "");
   const [maxWeight, setMaxWeight] = useState(String(settings?.maxPositionWeightPct ?? DEFAULT_SETTINGS.accounts[DEFAULT_ACCOUNT].rules.maxPositionWeightPct));
   const [entry, setEntry] = useState(round(price));
@@ -144,6 +156,15 @@ function CalculatorBody({
   const pe = parse(plannedEntry);
   const chase = pe && pe > 0 && e > pe ? chaseCheck({ ...base, costPerShare: 0 }, pe, e) : null;
   const gaps = r.qty > 0 ? gapScenarios(e, st, r.qty, atr) : [];
+  const eq = parse(equity) ?? 0;
+  const budgetWarn =
+    applied && !r.refusal && r.qty > 0
+      ? budgetWarnings({ equity: eq, plannedLoss: r.plannedLoss, positionValue: r.positionValue, usage: applied.usage, limits: applied.limits, levelLabel: applied.index.budget.label })
+      : [];
+  const qtyCap =
+    applied && !r.refusal && r.perShareRisk > 0
+      ? budgetQtyCap({ equity: eq, entry: e, perShareRisk: r.perShareRisk, usage: applied.usage, limits: applied.limits, fractional: base.fractional })
+      : null;
   const money = (n: number | null | undefined) => fmtMoney(n, currency);
 
   function save() {
@@ -174,7 +195,7 @@ function CalculatorBody({
           <Calculator className="size-4" /> 포지션 계산기 <span className="text-xs font-normal text-muted-foreground">{name ?? symbol}</span>
         </CardTitle>
         <CardDescription>
-          손절가를 차트 구조로 먼저 정하고, 수량은 그다음에 위험 예산으로 역산합니다. 계좌: {ACCOUNT_LABEL[settings?.account ?? DEFAULT_ACCOUNT]}
+          손절가를 차트 구조로 먼저 정하고, 수량은 그다음에 위험 예산으로 역산합니다. 계좌: {ACCOUNT_LABEL[account]}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -186,7 +207,16 @@ function CalculatorBody({
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Num label={`계좌 평가금액 (${currency})`} value={equity} onChange={setEquity} />
-          <Num label={<>거래당 위험 % <Assumption /></>} value={riskPct} onChange={setRiskPct} />
+          <Num
+            label={
+              <>
+                거래당 위험 % <Assumption />
+                {applied?.mode === "enforce" && applied.limits.riskMult !== 1 && <span className="text-[10px]">(예산 {applied.limits.riskMult}배)</span>}
+              </>
+            }
+            value={riskPct}
+            onChange={setRiskPct}
+          />
           <Num label="가용 현금" value={cash} onChange={setCash} placeholder="제한 없음" />
           <Num label={<>종목 비중 한도 % <Assumption /></>} value={maxWeight} onChange={setMaxWeight} />
         </div>
@@ -278,6 +308,16 @@ function CalculatorBody({
             )}
           </div>
         )}
+
+        <BudgetBox
+          applied={applied}
+          bundle={settings?.budget}
+          account={account}
+          currency={currency}
+          equity={eq}
+          warnings={budgetWarn}
+          qtyCap={qtyCap}
+        />
 
         {chase && (
           <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">

@@ -7,6 +7,9 @@ import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Section } from "@/components/dashboard/states";
+import { AssumptionTag } from "@/components/dashboard/signal-badge";
+import { FlagList } from "@/components/dashboard/macro-card";
+import { getMacroSafe, type MacroContext } from "@/lib/macro";
 import { Assumption } from "@/components/portfolio/assumption";
 import { fmtMoney, fmtP, fmtPx, fmtQty } from "@/components/portfolio/fmt";
 import { PrivateGate } from "@/components/portfolio/private-gate";
@@ -47,7 +50,7 @@ async function Irp({ searchParams }: { searchParams: PageProps<"/irp">["searchPa
   const sp = await searchParams;
   const addRaw = Array.isArray(sp.add) ? sp.add[0] : sp.add;
   const add = Number(String(addRaw ?? "").replace(/,/g, ""));
-  const v = await loadIrpView({ extraCash: Number.isFinite(add) && add > 0 ? add : 0 });
+  const [v, macro] = await Promise.all([loadIrpView({ extraCash: Number.isFinite(add) && add > 0 ? add : 0 }), getMacroSafe()]);
 
   return (
     <div className="space-y-5">
@@ -65,7 +68,7 @@ async function Irp({ searchParams }: { searchParams: PageProps<"/irp">["searchPa
       )}
 
       <Summary v={v} />
-      <Targets v={v} />
+      <Targets v={v} macro={macro} />
       <Products v={v} />
       <Rebalance v={v} />
       <Dca v={v} />
@@ -154,7 +157,7 @@ function Summary({ v }: { v: IrpView }) {
   );
 }
 
-function Targets({ v }: { v: IrpView }) {
+function Targets({ v, macro }: { v: IrpView; macro: MacroContext }) {
   const { targets: t, alloc: a, settings } = v;
   return (
     <Section
@@ -180,6 +183,15 @@ function Targets({ v }: { v: IrpView }) {
               {n}
             </p>
           ))}
+          <div className="space-y-1.5 rounded-md border border-dashed p-2">
+            <p className="flex flex-wrap items-center gap-2 text-xs font-medium">
+              맥락 플래그 (참고) <AssumptionTag version={macro.version} />
+              <span className="font-normal text-muted-foreground">
+                위 목표 계산에는 쓰지 않습니다. 켜진 플래그가 있으면 분할 투입·리밸런싱 실행 전에 한 번 더 확인하세요.
+              </span>
+            </p>
+            <FlagList flags={macro.flags} compact />
+          </div>
           <Table>
             <TableHeader>
               <TableRow>

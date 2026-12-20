@@ -1,6 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 import { dbStatus } from "@/lib/db/client";
 import { recordDecisions, type RecordResult } from "@/lib/decision-log";
+import { computeMacro, type MacroContext } from "@/lib/macro";
+import { recordRiskBudget, type BudgetRecordResult } from "@/lib/risk-budget/log";
+import { computeSnapshot } from "@/lib/snapshot";
 import { MARKET_IDS, isMarketId } from "@/lib/markets";
 import type { MarketId } from "@/lib/universe";
 
@@ -11,6 +14,9 @@ import type { MarketId } from "@/lib/universe";
 //   GET /api/cron/record-decisions?market=kr        one market
 //   GET /api/cron/record-decisions                  both markets
 //   …&force=1   re-record the last confirmed date even if it is older than today
+//
+// The same run also records the day's risk budget per index (risk_budget_snapshots,
+// outside the book) from the same snapshot and a fresh macro context.
 
 export const maxDuration = 60;
 
@@ -38,13 +44,22 @@ export async function GET(request: Request) {
   const force = url.searchParams.get("force") === "1";
 
   const results: RecordResult[] = [];
+  const budgets: BudgetRecordResult[] = [];
+  let macro: MacroContext | null = null;
   for (const id of markets) {
     try {
-      results.push(await recordDecisions(id, { force }));
+      const snap = await computeSnapshot(id);
+      results.push(await recordDecisions(id, { force, snap }));
+      try {
+        macro ??= await computeMacro();
+        budgets.push(await recordRiskBudget(snap, macro, { force }));
+      } catch (e) {
+        budgets.push({ status: "failed", market: id, message: e instanceof Error ? e.message : String(e) });
+      }
     } catch (e) {
       results.push({ status: "failed", market: id, message: e instanceof Error ? e.message : String(e) });
     }
   }
-  const failed = results.some((r) => r.status === "failed");
-  return Response.json({ results }, { status: failed ? 500 : 200, headers: { "Cache-Control": "no-store" } });
+  const failed = results.some((r) => r.status === "failed") || budgets.some((r) => r.status === "failed");
+  return Response.json({ results, budgets }, { status: failed ? 500 : 200, headers: { "Cache-Control": "no-store" } });
 }

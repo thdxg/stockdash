@@ -3,6 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { PrivateGate } from "@/components/portfolio/private-gate";
 import { getSettings } from "@/lib/portfolio-store";
 import { PlanForm } from "../plan-form";
+import { loadBudgetBundle } from "@/lib/risk-budget/account";
 
 export const metadata = { title: "새 매매계획 · StockDash" };
 
@@ -19,5 +20,6 @@ export default function NewPlanPage({ searchParams }: PageProps<"/plans/new">) {
 async function NewPlan({ searchParams }: { searchParams: PageProps<"/plans/new">["searchParams"] }) {
   const sp = await searchParams;
   const symbol = Array.isArray(sp.symbol) ? sp.symbol[0] : sp.symbol;
-  return <PlanForm plan={null} settings={await getSettings()} initialSymbol={symbol} />;
+  const [settings, budget] = await Promise.all([getSettings(), loadBudgetBundle().catch(() => null)]);
+  return <PlanForm plan={null} settings={settings} initialSymbol={symbol} budget={budget} />;
 }

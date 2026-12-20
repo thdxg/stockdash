@@ -34,6 +34,10 @@ import { fmtDateTime } from "@/lib/format";
 import { AddPositionDialog, CloseDialog, DeletePositionButton, StopDialog } from "./position-dialogs";
 import { WatchlistPanel, type WatchRow } from "./watchlist-panel";
 import { HoldingEvents } from "./holding-events";
+import { RiskBudgetPanel, type BudgetAccountRow } from "@/components/portfolio/risk-budget-panel";
+import { getRiskBudgetContext } from "@/lib/risk-budget/state";
+import { loadBudgetBundle } from "@/lib/risk-budget/account";
+import type { BudgetBundle } from "@/lib/risk-budget/bundle";
 
 export const metadata = { title: "포트폴리오 · StockDash" };
 
@@ -53,13 +57,15 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
   const calcSymbol = calcRaw ? normalizeSymbol(calcRaw) : null;
   const acctRaw = Array.isArray(sp.acct) ? sp.acct[0] : sp.acct;
   const calcAccount: AccountId = isAccountId(acctRaw) ? acctRaw : DEFAULT_ACCOUNT;
-  const [settings, saved, positions, watch, irpLive] = await Promise.all([
+  const [settings, saved, positions, watch, irpLive, budgetCtx] = await Promise.all([
     getSettings(),
     hasSettings(),
     listPositions("open"),
     listWatch(),
     irpLiveValue().catch(() => null),
+    getRiskBudgetContext(),
   ]);
+  const budget = calcSymbol ? await loadBudgetBundle(budgetCtx).catch(() => null) : null;
   const [quotes, calcQuote] = await Promise.all([
     getQuotes([...positions.map((p) => p.symbol), ...watch.map((w) => w.symbol)]),
     calcSymbol ? getQuote(calcSymbol) : Promise.resolve(null),
@@ -74,6 +80,26 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
       .filter((a) => (a.account === "irp" ? a.positions > 0 : a.equity > 0 || a.cash > 0 || a.positions > 0)),
   );
   const worth = netWorthKrw(settings, irpLive);
+  // Risk budget rows: the general accounts (IRP is handled on /irp). 일반-시스템 is always listed.
+  const budgetRows: BudgetAccountRow[] = (["general-system", "general-long"] as const).flatMap((id) =>
+    (["kr", "us"] as const).flatMap((m) => {
+      const a = accounts.find((x) => x.account === id && x.market === m);
+      if (!a && id !== "general-system") return [];
+      const s = a ?? summarize(id, m, MARKET_CURRENCY[m], rows, settings);
+      return [
+        {
+          account: id,
+          market: m,
+          currency: s.currency,
+          equity: s.equity,
+          invested: s.invested,
+          openRisk: s.openRisk,
+          unknownRisk: s.unknownRisk,
+          rules: settings.accounts[id].rules,
+        },
+      ];
+    }),
+  );
   const watchRows: WatchRow[] = watch.map((w) => {
     const q = quotes.get(w.symbol);
     return {
@@ -109,6 +135,13 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
         ))}
         <TotalCard accounts={accounts} settings={settings} />
       </div>
+
+      <Section
+        title="위험 예산 (계좌별)"
+        description="시장 단계(지수별)·변동성·매크로 맥락 플래그 → 최대 총노출, 거래당 위험 배수, 열린 위험 한도. 책 밖 레이어이며 차트 판정은 바꾸지 않습니다."
+      >
+        <RiskBudgetPanel ctx={budgetCtx} rows={budgetRows} />
+      </Section>
 
       <Section title="보유 포지션" description="R = (현재가 − 진입가) ÷ (진입가 − 최초 손절가). 열린 위험 = (진입가 − 현재 손절가) × 수량.">
         <div className="flex justify-end">
@@ -150,7 +183,7 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
               currency={calcQuote.currency}
               atr={calcQuote.atr}
               suggestedStops={calcQuote.suggestedStops}
-              settings={calcSettings(settings, calcSymbol, calcAccount)}
+              settings={calcSettings(settings, calcSymbol, calcAccount, budget)}
             />
           ) : (
             <Card>
@@ -191,7 +224,7 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
   );
 }
 
-function calcSettings(s: Settings, symbol: string, account: AccountId) {
+function calcSettings(s: Settings, symbol: string, account: AccountId, budget: BudgetBundle | null) {
   const market = marketOf(symbol);
   const acct = accountSupports(account, market) ? account : DEFAULT_ACCOUNT;
   const b = balanceOf(s, acct, market);
@@ -203,11 +236,13 @@ function calcSettings(s: Settings, symbol: string, account: AccountId) {
     equity: b.equity,
     cash: b.cash,
     riskPerTradePct: rules.riskPerTradePct,
+    maxOpenRiskPct: rules.maxOpenRiskPct,
     maxPositionWeightPct: rules.maxPositionWeightPct,
     maxStopDistancePct: rules.maxStopDistancePct,
     atrMultiple: s.atrMultiple,
     fractional: market === "us" && s.fractionalUs,
     costs: s.costs[market],
+    budget,
   };
 }
 

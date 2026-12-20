@@ -82,8 +82,11 @@ export type RecordResult =
   | { status: "skipped"; market: MarketId; reason: "provisional" | "already-recorded"; tradeDate: string | null; message: string }
   | { status: "failed"; market: MarketId; message: string };
 
-export async function recordDecisions(marketId: MarketId, opts: { force?: boolean; now?: Date } = {}): Promise<RecordResult> {
-  const snap = await computeSnapshot(marketId);
+export async function recordDecisions(
+  marketId: MarketId,
+  opts: { force?: boolean; now?: Date; snap?: Snapshot } = {},
+): Promise<RecordResult> {
+  const snap = opts.snap ?? (await computeSnapshot(marketId));
   if (snap.provisional) {
     return {
       status: "skipped",

@@ -8,6 +8,10 @@ import { SectorRecs } from "@/components/dashboard/sector-recs";
 import { TopPicks } from "@/components/dashboard/top-picks";
 import { InsightsPanel } from "@/components/dashboard/insights-panel";
 import { ForeignSummary } from "@/components/derivatives/foreign-summary";
+import { MacroCard } from "@/components/dashboard/macro-card";
+import { PremarketCard } from "@/components/dashboard/premarket-card";
+import { getMacroSafe } from "@/lib/macro";
+import { getPremarket } from "@/lib/premarket";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AsOf, DataError, PageSkeleton, Section } from "@/components/dashboard/states";
 
@@ -30,6 +34,11 @@ async function Home() {
   return (
     <div className="space-y-4 sm:space-y-5">
       <AsOf snap={snap} />
+      {marketId === "kr" && (
+        <Suspense fallback={<Skeleton className="h-48" />}>
+          <Premarket />
+        </Suspense>
+      )}
       <MarketOverview tiles={snap.market} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <RegimeCard regime={snap.regime} sectors={snap.sectors} stocks={snap.stocks} />
@@ -39,6 +48,9 @@ async function Home() {
           stockNames={Object.fromEntries(snap.stocks.map((s) => [s.symbol, s.name]))}
         />
       </div>
+      <Suspense fallback={<Skeleton className="h-80" />}>
+        <Macro />
+      </Suspense>
       {marketId === "kr" && (
         <Suspense fallback={<Skeleton className="h-40" />}>
           <ForeignSummary />
@@ -66,4 +78,14 @@ async function Home() {
       </p>
     </div>
   );
+}
+
+async function Macro() {
+  return <MacroCard macro={await getMacroSafe()} />;
+}
+
+async function Premarket() {
+  const p = await getPremarket().catch(() => null);
+  if (!p) return <p className="text-xs text-muted-foreground">장전 3문장: 미국·한국 업종 데이터를 불러오지 못했습니다.</p>;
+  return <PremarketCard p={p} />;
 }

@@ -55,6 +55,8 @@ import {
   normalizeSymbol,
 } from "@/lib/portfolio-types";
 import { positionSize } from "@/lib/risk";
+import { loadBudgetBundle } from "@/lib/risk-budget/account";
+import type { BudgetBundle } from "@/lib/risk-budget/bundle";
 import { fmtMoney, fmtPx } from "@/components/portfolio/fmt";
 
 // --- form parsing helpers ---------------------------------------------------
@@ -130,19 +132,25 @@ export type CalculatorSettings = {
   equity: number;
   cash: number;
   riskPerTradePct: number;
+  maxOpenRiskPct: number;
   maxPositionWeightPct: number;
   maxStopDistancePct: number;
   atrMultiple: number;
   fractional: boolean;
   costs: Settings["costs"][Market];
+  /** Risk budget (outside the book); null when it could not be loaded. */
+  budget: BudgetBundle | null;
 };
 
 export async function getCalculatorSettings(symbol: string, account: AccountId = DEFAULT_ACCOUNT): Promise<CalculatorSettings | null> {
-  const r = await guarded(async () => calculatorSettingsFrom(await getSettings(), marketOf(symbol), account));
+  const r = await guarded(async () => {
+    const [s, budget] = await Promise.all([getSettings(), loadBudgetBundle().catch(() => null)]);
+    return calculatorSettingsFrom(s, marketOf(symbol), account, budget);
+  });
   return r.ok ? r.data : null;
 }
 
-function calculatorSettingsFrom(s: Settings, market: Market, account: AccountId): CalculatorSettings {
+function calculatorSettingsFrom(s: Settings, market: Market, account: AccountId, budget: BudgetBundle | null): CalculatorSettings {
   const b = balanceOf(s, account, market);
   const rules = s.accounts[account].rules;
   return {
@@ -152,11 +160,13 @@ function calculatorSettingsFrom(s: Settings, market: Market, account: AccountId)
     equity: b.equity,
     cash: b.cash,
     riskPerTradePct: rules.riskPerTradePct,
+    maxOpenRiskPct: rules.maxOpenRiskPct,
     maxPositionWeightPct: rules.maxPositionWeightPct,
     maxStopDistancePct: rules.maxStopDistancePct,
     atrMultiple: s.atrMultiple,
     fractional: market === "us" && s.fractionalUs,
     costs: s.costs[market],
+    budget,
   };
 }
 

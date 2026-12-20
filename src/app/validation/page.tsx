@@ -16,6 +16,9 @@ import { MARKETS, benchmarkFor } from "@/lib/markets";
 import { getSettings } from "@/lib/portfolio-store";
 import { HORIZONS, groupStats, observe, type DailySeries, type GroupStats, type Horizon } from "@/lib/validation";
 import { getDailySeries } from "@/lib/validation-data";
+import { listBudgetRows } from "@/lib/risk-budget/log";
+import { budgetGroups, observeBudgets, type BudgetGroup } from "@/lib/risk-budget/validation";
+import { BUDGET_ASSUMED, RISK_BUDGET_ASSUMPTIONS_VERSION } from "@/lib/risk-budget/rules";
 
 export const metadata = { title: "판정 사후 성과 · StockDash" };
 
@@ -29,6 +32,7 @@ export default function ValidationPage() {
       <Suspense fallback={<Skeleton className="h-[600px] w-full" />}>
         <PrivateGate path="/validation">
           <Validation />
+          <BudgetValidation />
         </PrivateGate>
       </Suspense>
     </div>
@@ -158,6 +162,121 @@ async function Validation() {
           </TabsContent>
         ))}
       </Tabs>
+    </div>
+  );
+}
+
+const LEVEL_ORDER = ["0", "1", "2"];
+const FLAGCOUNT_ORDER = ["0", "1", "2+"];
+
+async function BudgetValidation() {
+  const marketId = await getMarketId();
+  const cfg = MARKETS[marketId];
+  const [rows, settings] = await Promise.all([listBudgetRows(marketId), getSettings()]);
+  const minN = settings.minSampleSize;
+  const title = "위험 예산 수준별 이후 시장 성과";
+  if (rows.length === 0) {
+    return (
+      <Section title={title} description="책 밖 레이어: 매일 기록한 위험 예산 수준과 그 뒤 지수 수익률">
+        <p className="text-xs text-muted-foreground">
+          {cfg.label} 시장의 위험 예산 기록이 아직 없습니다. 판정 기록과 같은 장 마감 후 작업에서 지수별로 함께 기록됩니다 (risk_budget_snapshots).
+        </p>
+      </Section>
+    );
+  }
+  const indexSymbols = Array.from(new Set(rows.map((r) => r.indexSymbol)));
+  const fetched = await Promise.all(indexSymbols.map(async (s) => [s, await getDailySeries(s, marketId)] as const));
+  const series = new Map<string, DailySeries>(fetched.flatMap(([s, d]) => (d ? [[s, d] as const] : [])));
+  const labels = Object.fromEntries(rows.map((r) => [r.indexSymbol, r.indexLabel]));
+  const days = Array.from(new Set(rows.map((r) => r.tradeDate))).sort();
+  const versions = Array.from(new Set(rows.map((r) => r.assumptionsVersion)));
+  const levelLabel = (k: string) => {
+    const d = BUDGET_ASSUMED.levels[Number(k)];
+    return d ? `${d.label} (노출 ${d.exposurePct}% · 위험 ${d.riskMult}배)` : k;
+  };
+  return (
+    <Section
+      title={title}
+      description={`책 밖 레이어 (${versions.join(", ")}). 기록일 지수 확정 종가 → h거래일 후 종가. 예산이 위험을 줄인 날 실제로 시장이 약했는지 보는 관측 자료이며 검증된 결과가 아닙니다.`}
+    >
+      <p className="text-[11px] text-muted-foreground">
+        기록 {rows.length}건 · 거래일 {days.length}일 ({days[0]} ~ {days.at(-1)}) · 지수 {indexSymbols.map((s) => labels[s]).join(", ")} ·{" "}
+        <AssumptionTag version={RISK_BUDGET_ASSUMPTIONS_VERSION} /> · 같은 날 지수끼리, 이어진 날끼리 기간이 겹쳐 독립 관측이 아닙니다.
+      </p>
+      {indexSymbols.map((sym) => {
+        const obs = observeBudgets(
+          rows.filter((r) => r.indexSymbol === sym),
+          (s) => series.get(s),
+        );
+        return (
+          <div key={sym} className="space-y-3">
+            <p className="text-sm font-medium">
+              {labels[sym]} {series.has(sym) ? "" : <span className="text-xs text-warning">(시세 불러오기 실패: 결측)</span>}
+            </p>
+            <BudgetTable title="예산 수준별" groups={budgetGroups(obs, (r) => String(r.level), LEVEL_ORDER)} label={levelLabel} minN={minN} />
+            <BudgetTable
+              title="켜진 맥락 플래그 수별"
+              groups={budgetGroups(obs, (r) => (r.flagCount >= 2 ? "2+" : String(r.flagCount)), FLAGCOUNT_ORDER)}
+              label={(k) => `플래그 ${k === "2+" ? "2개 이상" : `${k}개`}`}
+              minN={minN}
+            />
+          </div>
+        );
+      })}
+    </Section>
+  );
+}
+
+function BudgetTable({ title, groups, label, minN }: { title: string; groups: BudgetGroup[]; label: (k: string) => string; minN: number }) {
+  return (
+    <div className="overflow-x-auto rounded-md border">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{title}</TableHead>
+            {HORIZONS.map((h) => (
+              <TableHead key={h} className="text-right">
+                {h}거래일 후 평균 / 중앙값
+              </TableHead>
+            ))}
+            <TableHead className="text-right">20일 N · 상승 · 최악</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {groups.map((g) => {
+            const s20 = g.byHorizon[20];
+            return (
+              <TableRow key={g.key}>
+                <TableCell className="whitespace-nowrap">
+                  <div className="font-medium">{label(g.key)}</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    기록 <span className="num">{g.records}</span> · 거래일 <span className="num">{g.days}</span>
+                  </div>
+                </TableCell>
+                {HORIZONS.map((h) => {
+                  const st = g.byHorizon[h];
+                  return (
+                    <TableCell key={h} className="num text-right">
+                      <span className={tone(st.meanRet)}>{pctCell(st.meanRet, "%")}</span> / <span className={tone(st.medianRet)}>{pctCell(st.medianRet, "%")}</span>
+                      <div className="text-[10px] text-muted-foreground">
+                        N {st.n} · 미도래 {st.pending} · 결측 {st.missing}
+                      </div>
+                    </TableCell>
+                  );
+                })}
+                <TableCell className="num text-right text-xs">
+                  {s20.n ? `${s20.n} · ${s20.positive}/${s20.n} · ${pctCell(s20.worst, "%")}` : "—"}
+                  {g.records > 0 && s20.n < minN && (
+                    <div className="inline-flex items-center gap-1 text-[10px] text-amber-700 dark:text-amber-400">
+                      <AlertTriangle className="size-3" aria-hidden /> 표본 부족
+                    </div>
+                  )}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
     </div>
   );
 }
