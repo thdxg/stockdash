@@ -143,3 +143,35 @@ export function groupStats(
       byHorizon: Object.fromEntries(HORIZONS.map((h) => [h, horizonStats(list, h)])) as Record<Horizon, HorizonStats>,
     }));
 }
+
+export type VersionSpan = {
+  version: string;
+  first: string;
+  last: string;
+  days: number;
+  rows: number;
+  /** Mean recorded stocks per trading day (the population size). */
+  perDay: number;
+  /** Universe origins seen in this version ("db", "baseline", "curated", "기록 없음"). */
+  universes: string[];
+};
+
+/**
+ * Where the rule version (가정값 vN) and the recorded universe change, in date
+ * order. A new version or a wider universe is a new hypothesis: breadth, RS
+ * percentiles and decisions are not comparable across the boundary (ch29).
+ */
+export function versionSpans(rows: Pick<DecisionRow, "assumptionsVersion" | "tradeDate" | "universe">[]): VersionSpan[] {
+  const by = new Map<string, { dates: Map<string, number>; universes: Set<string> }>();
+  for (const r of rows) {
+    const g = by.get(r.assumptionsVersion) ?? { dates: new Map(), universes: new Set() };
+    g.dates.set(r.tradeDate, (g.dates.get(r.tradeDate) ?? 0) + 1);
+    g.universes.add(r.universe ? r.universe.split(":")[0] : "기록 없음");
+    by.set(r.assumptionsVersion, g);
+  }
+  return Array.from(by, ([version, g]) => {
+    const dates = Array.from(g.dates.keys()).sort();
+    const n = Array.from(g.dates.values()).reduce((a, b) => a + b, 0);
+    return { version, first: dates[0], last: dates.at(-1)!, days: dates.length, rows: n, perDay: n / dates.length, universes: Array.from(g.universes) };
+  }).sort((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : 0));
+}

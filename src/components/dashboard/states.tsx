@@ -37,6 +37,12 @@ export function Section({
   );
 }
 
+const UNIVERSE_LABEL: Record<Snapshot["universe"]["origin"], string> = {
+  db: "확장 유니버스",
+  baseline: "확장 유니버스 (기준 목록)",
+  curated: "기본 추적 종목만",
+};
+
 export function AsOf({ snap }: { snap: Snapshot }) {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
@@ -50,6 +56,16 @@ export function AsOf({ snap }: { snap: Snapshot }) {
       <span>
         섹터 <span className="num text-foreground">{snap.sectors.length}</span> · 종목{" "}
         <span className="num text-foreground">{snap.stocks.length}</span>
+      </span>
+      <span title={snap.universe.notes.join("\n")}>
+        {UNIVERSE_LABEL[snap.universe.origin]}
+        {snap.universe.asOf && <span className="num"> ({snap.universe.asOf})</span>}
+        {snap.universe.prices === "store" && snap.universe.latestD && (
+          <>
+            {" "}
+            · 저장 일봉 <span className="num text-foreground">{snap.universe.latestD}</span>
+          </>
+        )}
       </span>
       <span>매시간 갱신 · 지연 시세</span>
       {snap.errors.length > 0 && (

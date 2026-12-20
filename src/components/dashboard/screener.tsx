@@ -6,7 +6,8 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { DECISION_KO, type Decision, type StockAnalysis } from "@/lib/analysis";
+import { DECISION_KO, type Decision } from "@/lib/analysis";
+import type { ScreenerItem } from "@/lib/screener-item";
 import type { MaPositionCode } from "@/lib/ma-position";
 import { isKrxCode, primaryLabel, priceDigits, secondaryLabel } from "@/lib/markets";
 import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
@@ -27,10 +28,11 @@ type Key =
   | "fromHigh"
   | "score"
   | "decision"
-  | "events";
+  | "events"
+  | "sectorRs";
 
 /** Something on the events layer worth seeing: an event in the window, the ch16 warning or a KRX risk tag. */
-const eventWeight = (s: StockAnalysis) =>
+const eventWeight = (s: ScreenerItem) =>
   (s.events?.risk.some((r) => r.state === "yes" && r.id !== "preferred") ? 4 : 0) +
   (s.events?.near.length ? 2 : 0) +
   (s.volEventWarning ? 1 : 0);
@@ -49,14 +51,16 @@ const POSITION_KO: Record<MaPositionCode, string> = {
 };
 const DECISION_ORDER: Record<Decision, number> = { review: 0, wait: 1, exclude: 2 };
 
-const value = (s: StockAnalysis, k: Key): string | number | null => {
+const value = (s: ScreenerItem, k: Key, sectorRs: Record<string, number | null>): string | number | null => {
   switch (k) {
     case "symbol":
       return s.symbol;
     case "position":
       return -POSITION_ORDER.indexOf(s.position.code);
     case "rs60":
-      return s.rsPct[60];
+      return s.rs60;
+    case "sectorRs":
+      return sectorRs[s.symbol] ?? null;
     case "decision":
       return -DECISION_ORDER[s.decision.decision];
     case "events":
@@ -74,6 +78,7 @@ const COLS: { key: Key; label: string; title?: string; align?: "right"; hide?: b
   { key: "change3m", label: "60일", align: "right", hideSm: true },
   { key: "position", label: "위치", title: "저자의 A~F 위치 유형 (20·60·200일선, 종가 ≥ 이평 = 위)", hideSm: true },
   { key: "rs60", label: "RS60 백분위", title: "유니버스 내 60거래일 수익률 백분위 (모집단 N은 셀 툴팁)", align: "right", hide: true },
+  { key: "sectorRs", label: "업종 내 RS", title: "같은 업종(섹터 매핑, 없으면 원 업종) 안 60거래일 수익률 백분위", align: "right", hide: true },
   { key: "rsi", label: "RSI(14)", align: "right", hide: true },
   { key: "fromHigh", label: "52주 종가고점 대비", align: "right", hide: true },
   { key: "score", label: "점수*", title: "참고 점수 (가정값·미검증)" },
@@ -88,7 +93,20 @@ const COLS: { key: Key; label: string; title?: string; align?: "right"; hide?: b
 
 const DECISIONS: Decision[] = ["review", "wait", "exclude"];
 
-export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors: { id: string; name: string }[] }) {
+export function Screener({
+  stocks,
+  sectors,
+  passed,
+  sectorRsPct = {},
+}: {
+  stocks: ScreenerItem[];
+  sectors: { id: string; name: string }[];
+  /** Selection-funnel survivors; when given, the table starts with these only. */
+  passed?: string[];
+  sectorRsPct?: Record<string, number | null>;
+}) {
+  const passSet = useMemo(() => (passed ? new Set(passed) : null), [passed]);
+  const [onlyPassed, setOnlyPassed] = useState(!!passed);
   const [sector, setSector] = useState("all");
   const [decision, setDecision] = useState<Decision | "all">("all");
   const [position, setPosition] = useState<MaPositionCode | "all">("all");
@@ -99,20 +117,21 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
   const rows = useMemo(() => {
     const query = q.trim().toLowerCase();
     return stocks
+      .filter((s) => !onlyPassed || !passSet || passSet.has(s.symbol))
       .filter((s) => sector === "all" || s.sectorId === sector)
       .filter((s) => decision === "all" || s.decision.decision === decision)
       .filter((s) => position === "all" || s.position.code === position)
       .filter((s) => !eventsOnly || eventWeight(s) > 0 || s.events?.risk.some((r) => r.state === "yes"))
       .filter((s) => !query || s.symbol.toLowerCase().includes(query) || s.name.toLowerCase().includes(query))
       .sort((a, b) => {
-        const av = value(a, sort.key);
-        const bv = value(b, sort.key);
+        const av = value(a, sort.key, sectorRsPct);
+        const bv = value(b, sort.key, sectorRsPct);
         if (av == null) return 1;
         if (bv == null) return -1;
         const c = (av < bv ? -1 : av > bv ? 1 : 0) * sort.dir;
         return c || b.score - a.score;
       });
-  }, [stocks, sector, decision, position, eventsOnly, q, sort]);
+  }, [stocks, sector, decision, position, eventsOnly, q, sort, onlyPassed, passSet, sectorRsPct]);
 
   const selectCls =
     "h-8 rounded-md border border-input bg-transparent px-2 text-base outline-none sm:text-sm focus-visible:ring-2 focus-visible:ring-ring/50";
@@ -124,8 +143,8 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
           종목 스크리너 <AssumptionTag />
         </CardTitle>
         <CardDescription>
-          추적 중인 전체 {stocks.length}개 종목입니다. 판정(매수 검토 / 관망 / 배제)이 기본 정렬이고, 점수는 참고용입니다. 지표는
-          확정 종가 기준이며 장중 가격은 &lsquo;장중 잠정&rsquo;으로 표시됩니다.
+          분석한 전체 {stocks.length}개 종목{passSet ? ` 중 선정 퍼널 통과 ${passSet.size}개를 먼저 보여줍니다` : "입니다"}. 판정(매수 검토 / 관망 /
+          배제)이 기본 정렬이고, 점수는 참고용입니다. 지표는 확정 종가 기준이며 장중 가격은 &lsquo;장중 잠정&rsquo;으로 표시됩니다.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -171,6 +190,12 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
               </option>
             ))}
           </select>
+          {passSet && (
+            <label className="flex items-center gap-1.5 text-xs">
+              <input type="checkbox" checked={onlyPassed} onChange={(e) => setOnlyPassed(e.target.checked)} />
+              퍼널 통과만
+            </label>
+          )}
           <label className="flex items-center gap-1.5 text-xs">
             <input type="checkbox" checked={eventsOnly} onChange={(e) => setEventsOnly(e.target.checked)} />
             이벤트·위험군만
@@ -215,9 +240,10 @@ export function Screener({ stocks, sectors }: { stocks: StockAnalysis[]; sectors
                   <TableCell className="hidden text-right md:table-cell"><Delta value={s.change1m} /></TableCell>
                   <TableCell className="hidden text-right sm:table-cell"><Delta value={s.change3m} /></TableCell>
                   <TableCell className="hidden sm:table-cell"><PositionBadge position={s.position} /></TableCell>
-                  <TableCell className="hidden text-right tabular-nums md:table-cell" title={`N=${s.rsN[60]}`}>
-                    {fmtNum(s.rsPct[60], 0)}
+                  <TableCell className="hidden text-right tabular-nums md:table-cell" title={`N=${s.rsN60}`}>
+                    {fmtNum(s.rs60, 0)}
                   </TableCell>
+                  <TableCell className="hidden text-right tabular-nums md:table-cell">{fmtNum(sectorRsPct[s.symbol] ?? null, 0)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums md:table-cell">{fmtNum(s.rsi, 0)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums md:table-cell">{fmtPct(s.fromHigh)}</TableCell>
                   <TableCell><ScoreMeter score={s.score} className="[&>div]:hidden sm:[&>div]:block" /></TableCell>

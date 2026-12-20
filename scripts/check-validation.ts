@@ -46,6 +46,7 @@ const row = (symbol: string, tradeDate: string, flags: DecisionRow["waitFlags"])
   sectorId: null,
   assumptionsVersion: "가정값 v2",
   eventCheck: null,
+  universe: null,
 });
 const obs = observe(
   [row("X", dates[0], ["extended", "weakRS"]), row("X", dates[1], ["extended"]), row("X", dates[8], [])],

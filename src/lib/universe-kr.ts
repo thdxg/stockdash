@@ -79,6 +79,13 @@ const KR_SECTORS: Sector[] = [
     etf: "228790.KS",
     stocks: ["090430.KS", "051900.KS", "278470.KS", "192820.KS", "161890.KS"],
   },
+  {
+    // Added with the wide universe (가정값 v5): Naver 업종 건설·건축자재·건축제품.
+    id: "construction",
+    name: "건설",
+    etf: "117700.KS",
+    stocks: ["000720.KS", "028260.KS", "006360.KS", "047040.KS", "375500.KS"],
+  },
 ];
 
 const KR_TICKERS: MarketTicker[] = [
@@ -192,6 +199,12 @@ const KR_NAMES: Record<string, string> = {
   "278470.KS": "에이피알",
   "192820.KS": "코스맥스",
   "161890.KS": "한국콜마",
+  // 건설
+  "000720.KS": "현대건설",
+  "028260.KS": "삼성물산",
+  "006360.KS": "GS건설",
+  "047040.KS": "대우건설",
+  "375500.KS": "DL이앤씨",
   // Market tiles
   "^KS11": "코스피",
   "^KQ11": "코스닥",

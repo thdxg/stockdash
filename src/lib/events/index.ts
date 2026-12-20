@@ -216,3 +216,39 @@ export async function getEventsSafe(marketId: MarketId, targets: EventTarget[]):
     return Object.fromEntries(targets.map((t) => [t.symbol, unknownEvents(marketId, t, errMsg(e))]));
   }
 }
+
+/**
+ * Stocks the selection funnel removed before its events stage: disclosures are
+ * not looked up (one DART request per stock would not fit the run), but the bulk
+ * trading status (거래정지 from the live list, 관리종목 list) still applies.
+ */
+export function lightEvents(
+  marketId: MarketId,
+  t: EventTarget,
+  status: { halted: boolean | null; managed: boolean | null },
+): StockEvents {
+  const base = unknownEvents(marketId, t, "선정 퍼널 5단계 이전 탈락 종목은 공시를 조회하지 않음 (요청 수 절감)");
+  if (marketId !== "kr") return base;
+  return {
+    ...base,
+    risk: krxRiskTags(t.symbol, {
+      halted: status.halted,
+      haltedSource: "네이버 증권 종목 목록 거래상태",
+      managed: status.managed,
+      managedSource: "네이버 증권 관리종목 목록",
+      alert: null,
+      alertSource: "투자주의·경고·위험 지정은 무료 자동 조회 소스 미확보",
+      confirmedBars: t.bars,
+      minBars: MIN_BARS,
+    }),
+  };
+}
+
+/** 관리종목 codes (KR), null when the list could not be read. */
+export async function managedCodesSafe(): Promise<Set<string> | null> {
+  try {
+    return new Set(await naverManagedCodes(todayIn("kr")));
+  } catch {
+    return null;
+  }
+}

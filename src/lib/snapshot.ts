@@ -17,12 +17,16 @@ import {
   type IndexState,
   type Regime,
   type SectorAnalysis,
+  type RsWindow,
   type StockAnalysis,
 } from "./analysis";
+import { FUNNEL_ASSUMED, funnelRow, preEventSurvivors, type FunnelRow } from "./funnel";
+import { loadStoredHistories } from "./prices";
+import { loadUniverse, resolveSectors, universeCounts } from "./stock-universe";
 import { confirmedBars, fetchHistory, fetchMany, type History } from "./market-data";
 import { smaSeries, volatility } from "./indicators";
 import { MARKETS, benchmarkFor, marketForSymbol, sectorOf } from "./markets";
-import { getEventsSafe } from "./events";
+import { getEventsSafe, lightEvents, managedCodesSafe } from "./events";
 import { EVENTS_ASSUMPTIONS_VERSION, type StockEvents } from "./events/types";
 import type { MarketConfig, MarketId, MarketTicker } from "./universe";
 
@@ -48,6 +52,8 @@ export type Snapshot = {
   sectors: SectorAnalysis[];
   stocks: StockAnalysis[]; // sorted: 매수 검토 → 관망 → 배제, then by score
   errors: string[];
+  universe: UniverseSummary;
+  funnel: FunnelData;
 };
 
 const DECISION_ORDER: Record<Decision, number> = { review: 0, wait: 1, exclude: 2 };
@@ -72,44 +78,120 @@ export async function getSnapshot(marketId: MarketId): Promise<Snapshot> {
   return computeSnapshot(marketId);
 }
 
+/** What the snapshot was computed over (ch12 선정 흐름의 모집단). */
+export type UniverseSummary = {
+  /** "db": refreshed index lists + stored bars; "baseline": committed lists; "curated": hand-picked stocks only (live). */
+  origin: "db" | "baseline" | "curated";
+  /** Short tag stored with each recorded decision, e.g. "db:2026-12-21:361". */
+  tag: string;
+  asOf: string | null;
+  members: number;
+  analysed: number;
+  /** Price source of the stocks: stored daily bars, or live per-symbol requests. */
+  prices: "store" | "live";
+  latestD: string | null;
+  missing: number;
+  stale: number;
+  counts: ReturnType<typeof universeCounts>;
+  notes: string[];
+};
+
+/** Per-stock facts the selection funnel reads (rerun with custom cutoffs on /screener). */
+export type FunnelData = { rows: FunnelRow[] };
+
+/** Live per-symbol fetches allowed for core stocks missing from the store. */
+const MAX_LIVE_FALLBACK = 60;
+
+function tradingValueStats(h: History): { tv20: number | null; tv5: number | null } {
+  const cb = confirmedBars(h);
+  if (cb.length < 20) return { tv20: null, tv5: null };
+  const vals = cb.slice(-20).map((b) => b.c * b.v);
+  const sorted = [...vals].sort((a, b) => a - b);
+  const tv20 = (sorted[9] + sorted[10]) / 2;
+  const last5 = vals.slice(-5);
+  return { tv20, tv5: last5.reduce((a, b) => a + b, 0) / last5.length };
+}
+
 /**
  * The same analysis without the cache: the decision recorder (cron) must not
  * read an hour-old snapshot taken while the session was still open.
+ *
+ * Population (ch12): the stored universe (index members + 거래대금 상위 + core
+ * stocks) read from price_bars; without a database, the curated sector stocks
+ * fetched live. Benchmarks, sector ETFs and tickers are always fetched live.
  */
 export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
   const cfg = MARKETS[marketId];
-  const name = (sym: string) => cfg.names?.[sym];
-  const symbols = Array.from(
+  const liveSymbols = Array.from(
     new Set([
       cfg.benchmark,
       ...(cfg.subBenchmarks ?? []).map((b) => b.symbol),
       ...(cfg.volatility ? [cfg.volatility] : []),
       ...cfg.tickers.map((t) => t.symbol),
-      ...cfg.sectors.flatMap((s) => [s.etf, ...s.stocks]),
+      ...cfg.sectors.map((s) => s.etf),
     ]),
   );
-  const { results, errors } = await fetchMany(symbols);
+  const coreSymbols = Array.from(new Set(cfg.sectors.flatMap((s) => s.stocks)));
+
+  // Universe + stored bars (falls back to the curated list fetched live).
+  let uni = await loadUniverse(marketId);
+  const live = fetchMany(liveSymbols);
+  let stored = uni.origin === "curated" ? null : await loadStoredHistories(marketId, uni.members.map((m) => m.symbol), Object.fromEntries(uni.members.map((m) => [m.symbol, m.name]))).catch(() => null);
+  if (stored && stored.histories.size < Math.min(50, uni.members.length / 2)) stored = null; // store not backfilled yet
+  const notes = [...uni.notes];
+  if (!stored && uni.origin !== "curated") {
+    notes.push("가격 저장소가 비어 있거나 DB가 없어 기본 추적 종목만 실시간 조회로 분석");
+    uni = { ...uni, origin: "curated", members: uni.members.filter((m) => coreSymbols.includes(m.symbol)) };
+    const known = new Set(uni.members.map((m) => m.symbol));
+    for (const s of coreSymbols) if (!known.has(s)) uni.members.push({ market: marketId, symbol: s, name: cfg.names?.[s] ?? s, sources: ["core"], sectorId: sectorOf(cfg, s)?.id ?? null, industry: null, sectorBasis: "curated", common: true, asOf: "" });
+  }
+  const results = new Map<string, History>();
+  const errors: string[] = [];
+  if (stored) {
+    for (const [k, h] of stored.histories) results.set(k, h);
+    if (stored.liveError) errors.push(`실시간 목록 조회 실패: ${stored.liveError}`);
+    // Core stocks not stored (yet) or lagging: live per-symbol fetch, bounded.
+    const fill = coreSymbols.filter((s) => !results.has(s) || stored!.stale.has(s)).slice(0, MAX_LIVE_FALLBACK);
+    if (fill.length) {
+      const f = await fetchMany(fill);
+      for (const [k, h] of f.results) {
+        results.set(k, h);
+        stored.stale.delete(k);
+      }
+      errors.push(...f.errors);
+    }
+  } else {
+    const f = await fetchMany(uni.members.map((m) => m.symbol));
+    for (const [k, h] of f.results) results.set(k, h);
+    errors.push(...f.errors);
+  }
+  const liveRes = await live;
+  for (const [k, h] of liveRes.results) results.set(k, h);
+  errors.push(...liveRes.errors);
+
+  const memberBy = new Map(uni.members.map((m) => [m.symbol, m]));
+  const name = (sym: string) => memberBy.get(sym)?.name || cfg.names?.[sym];
+  const sectorDefs = resolveSectors(marketId, uni.members);
+  const sectorIdOf = (sym: string) => memberBy.get(sym)?.sectorId ?? sectorOf(cfg, sym)?.id ?? null;
+  const stale = stored?.stale ?? new Map<string, string>();
+
   const bench = results.get(cfg.benchmark);
   const benchOf = (sym: string) => {
     const b = benchmarkFor(cfg, sym);
     return { history: results.get(b.symbol) ?? bench, label: results.has(b.symbol) ? b.label : cfg.benchmarkLabel, symbol: b.symbol };
   };
 
-  // 1) Market: index structure per (sub-)market, breadth over the tracked stocks.
+  // 1) Market: index structure per (sub-)market, breadth over the universe's common stocks.
   const indexes = indexStates(cfg, results);
   const stageOf = (sym: string) => {
     const b = benchOf(sym);
     const st = indexes.find((i) => i.symbol === b.symbol) ?? indexes[0];
     return st ? { stage: st.stage, stageLabel: st.label } : { stage: null, stageLabel: b.label };
   };
-  const stockSymbols = Array.from(new Set(cfg.sectors.flatMap((s) => s.stocks)));
-  const stockHistories = stockSymbols.map((s) => results.get(s)).filter((h): h is History => !!h);
-  const breadth = computeBreadth(stockHistories);
-  // Events layer (outside the book): disclosures, earnings dates, KRX risk groups. Cached per day.
-  const events = await getEventsSafe(
-    marketId,
-    stockHistories.map((h) => ({ symbol: h.symbol, name: name(h.symbol) ?? h.name, bars: confirmedBars(h).length })),
-  );
+  // Analysed population: members with current bars (stale ones are only listed in the funnel).
+  const population = uni.members.filter((m) => results.has(m.symbol) && !stale.has(m.symbol));
+  const breadthHistories = population.filter((m) => m.common).map((m) => results.get(m.symbol)!);
+  const breadth = computeBreadth(breadthHistories);
   const volH = cfg.volatility ? results.get(cfg.volatility) : undefined;
   const volLabel = cfg.tickers.find((t) => t.symbol === cfg.volatility)?.label ?? "VIX";
   const realized = bench ? volatility(confirmedBars(bench).map((b) => b.c)) : null;
@@ -123,11 +205,11 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
         : undefined,
   );
 
-  // 2) Sectors (stock scores include a sector part).
-  const rawSectors = cfg.sectors.flatMap((def) => {
+  // 2) Sectors (stock scores include a sector part); members come from the universe mapping.
+  const rawSectors = sectorDefs.flatMap((def) => {
     const etf = results.get(def.etf);
     if (!etf) return [];
-    const members = def.stocks.map((s) => results.get(s)).filter((h): h is History => !!h);
+    const members = def.stocks.filter((s) => !stale.has(s)).map((s) => results.get(s)).filter((h): h is History => !!h);
     const techScores = members.map(
       (h) => analyzeStock(h, benchOf(h.symbol).history, null, { benchLabel: benchOf(h.symbol).label, stage: null }).technicalScore,
     );
@@ -136,29 +218,61 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
   const sectors = assignStances(rawSectors);
 
   // 3) Stocks: metrics, score, decision (market stage first).
-  const analyzed = cfg.sectors.flatMap((def) => {
-    const sec = sectors.find((s) => s.id === def.id);
-    return def.stocks.flatMap((sym) => {
-      const h = results.get(sym);
-      if (!h) return [];
-      const b = benchOf(sym);
-      return [
-        analyzeStock(
-          h,
-          b.history,
-          sec
-            ? { id: sec.id, name: sec.name, score: sec.score, stance: sec.stance, etf: sec.etf, history: results.get(sec.etf) }
-            : null,
-          { benchLabel: b.label, name: name(sym), ...stageOf(sym), events: events[h.symbol] ?? null },
-        ),
-      ];
-    });
-  });
-  const atrPopulation = analyzed.flatMap((s) => (s.atrPct != null ? [s.atrPct] : []));
-  const stocks = assignRsPercentiles(analyzed, (s, w) => {
+  const analyse = (sym: string, events: StockEvents | null) => {
+    const h = results.get(sym)!;
+    const b = benchOf(sym);
+    const sid = sectorIdOf(sym);
+    const sec = sid ? sectors.find((s) => s.id === sid) : undefined;
+    return analyzeStock(
+      h,
+      b.history,
+      sec ? { id: sec.id, name: sec.name, score: sec.score, stance: sec.stance, etf: sec.etf, history: results.get(sec.etf) } : null,
+      { benchLabel: b.label, name: name(sym), ...stageOf(sym), events },
+    );
+  };
+  const rsReturn = (s: StockAnalysis, w: RsWindow) => {
     const h = results.get(s.symbol);
     return h ? windowReturn(h, w) : null;
-  })
+  };
+  const managed = marketId === "kr" ? await managedCodesSafe() : null;
+  const haltedOf = (sym: string): boolean | null => (marketId === "kr" ? (stored?.live?.get(sym)?.halted ?? null) : null);
+  const managedOf = (sym: string): boolean | null => (marketId === "kr" && managed ? managed.has(sym.slice(0, 6)) : null);
+  const funnelRows = (list: StockAnalysis[]): FunnelRow[] => {
+    const bySym = new Map(list.map((a) => [a.symbol, a]));
+    return uni.members.map((m) => {
+      const h = results.get(m.symbol);
+      const a = bySym.get(m.symbol) ?? null;
+      const sid = m.sectorId;
+      return funnelRow(a, {
+        symbol: m.symbol,
+        name: m.name || a?.name || m.symbol,
+        sectorId: sid,
+        sectorName: sid ? (sectorDefs.find((d) => d.id === sid)?.name ?? null) : null,
+        industry: m.industry,
+        common: m.common,
+        halted: haltedOf(m.symbol),
+        managed: managedOf(m.symbol),
+        bars: h ? confirmedBars(h).length : 0,
+        staleD: stale.get(m.symbol) ?? null,
+        ...(h ? tradingValueStats(h) : { tv20: null, tv5: null }),
+        ret: h && !stale.has(m.symbol) ? windowReturn(h, FUNNEL_ASSUMED.rsWindow as RsWindow) : null,
+      });
+    });
+  };
+
+  // First pass without the events layer: the funnel's stages 1–5 decide whose disclosures are looked up.
+  const pass1 = assignRsPercentiles(population.map((m) => analyse(m.symbol, null)), rsReturn);
+  const eventSet = new Set([...preEventSurvivors(funnelRows(pass1), marketId), ...coreSymbols.filter((s) => results.has(s))]);
+  const target = (sym: string) => ({ symbol: sym, name: name(sym) ?? sym, bars: confirmedBars(results.get(sym)!).length });
+  // US: one earnings-calendar request covers everyone. KR: per-stock DART only for the funnel survivors and core stocks.
+  const fullTargets = population.filter((m) => marketId === "us" || eventSet.has(m.symbol)).map((m) => target(m.symbol));
+  const events = await getEventsSafe(marketId, fullTargets);
+  for (const m of population)
+    if (!events[m.symbol]) events[m.symbol] = lightEvents(marketId, target(m.symbol), { halted: haltedOf(m.symbol), managed: managedOf(m.symbol) });
+
+  const analyzed = population.map((m) => analyse(m.symbol, events[m.symbol] ?? null));
+  const atrPopulation = analyzed.flatMap((s) => (s.atrPct != null ? [s.atrPct] : []));
+  const stocks = assignRsPercentiles(analyzed, rsReturn)
     .map((s) => withVolEventWarning(s, atrPopulation))
     .sort((a, b) => DECISION_ORDER[a.decision.decision] - DECISION_ORDER[b.decision.decision] || b.score - a.score);
 
@@ -170,6 +284,9 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
   });
 
   const asOf = Math.max(0, ...Array.from(results.values()).map((h) => h.marketTime));
+  const prices = stored ? "store" : "live";
+  if (stored?.missing.length) notes.push(`가격 미저장 ${stored.missing.length}종목 (백필 대기·조회 실패): 퍼널 기본 필터에서 제외`);
+  if (stale.size) notes.push(`가격 미갱신 ${stale.size}종목 (마지막 확정일이 최신일보다 이전): 시장 폭·RS 모집단에서 제외`);
 
   return {
     marketId,
@@ -178,7 +295,7 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
     currency: cfg.currency,
     asOf,
     generatedAt: Date.now(),
-    provisional: stockHistories.some((h) => h.provisional),
+    provisional: population.some((m) => results.get(m.symbol)?.provisional),
     assumptions: ASSUMPTIONS_VERSION,
     eventsVersion: EVENTS_ASSUMPTIONS_VERSION,
     market,
@@ -186,6 +303,20 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
     sectors,
     stocks,
     errors,
+    universe: {
+      origin: uni.origin,
+      tag: `${uni.origin}:${uni.asOf ?? "-"}:${population.length}`,
+      asOf: uni.asOf,
+      members: uni.members.length,
+      analysed: population.length,
+      prices,
+      latestD: stored?.latestD ?? null,
+      missing: stored?.missing.length ?? 0,
+      stale: stale.size,
+      counts: universeCounts(uni.members),
+      notes,
+    },
+    funnel: { rows: funnelRows(stocks) },
   };
 }
 
@@ -243,8 +374,9 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
   }
   const cfg = marketForSymbol(h.symbol);
   const b = benchmarkFor(cfg, h.symbol);
-  const def = sectorOf(cfg, h.symbol);
-  const stockName = cfg.names?.[h.symbol] ?? h.name;
+  const member = (await loadUniverse(cfg.id)).members.find((m) => m.symbol === h.symbol);
+  const def = (member?.sectorId ? cfg.sectors.find((s) => s.id === member.sectorId) : undefined) ?? sectorOf(cfg, h.symbol);
+  const stockName = member?.name || cfg.names?.[h.symbol] || h.name;
   const [benchFetched, snapshot, etf, events] = await Promise.all([
     fetchHistory(b.symbol, "2y").catch(() => undefined),
     getSnapshot(cfg.id),
@@ -262,7 +394,7 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
     h,
     bench,
     sec ? { id: sec.id, name: sec.name, score: sec.score, stance: sec.stance, etf: sec.etf, history: etf } : null,
-    { benchLabel, name: cfg.names?.[h.symbol], stage: index?.stage ?? null, stageLabel: index?.label, events },
+    { benchLabel, name: stockName, stage: index?.stage ?? null, stageLabel: index?.label, events },
   );
   const tracked = snapshot.stocks.find((s) => s.symbol === h.symbol);
   const atrPopulation = snapshot.stocks.flatMap((s) => (s.atrPct != null ? [s.atrPct] : []));

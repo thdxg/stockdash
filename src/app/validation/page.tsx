@@ -14,8 +14,8 @@ import { listDecisionRows } from "@/lib/decision-log";
 import { getMarketId } from "@/lib/market-pref";
 import { MARKETS, benchmarkFor } from "@/lib/markets";
 import { getSettings } from "@/lib/portfolio-store";
-import { HORIZONS, groupStats, observe, type DailySeries, type GroupStats, type Horizon } from "@/lib/validation";
-import { getDailySeries } from "@/lib/validation-data";
+import { HORIZONS, groupStats, observe, versionSpans, type DailySeries, type GroupStats, type Horizon, type VersionSpan } from "@/lib/validation";
+import { getDailySeries, getDailySeriesMany } from "@/lib/validation-data";
 import { listBudgetRows } from "@/lib/risk-budget/log";
 import { budgetGroups, observeBudgets, type BudgetGroup } from "@/lib/risk-budget/validation";
 import { BUDGET_ASSUMED, RISK_BUDGET_ASSUMPTIONS_VERSION } from "@/lib/risk-budget/rules";
@@ -72,7 +72,7 @@ async function Validation() {
   // Prices: every recorded symbol plus the benchmarks they are judged against.
   const benchSymbols = Array.from(new Set(rows.map((r) => benchmarkFor(cfg, r.symbol).symbol)));
   const symbols = Array.from(new Set([...rows.map((r) => r.symbol), ...benchSymbols]));
-  const fetched = await Promise.all(symbols.map(async (s) => [s, await getDailySeries(s, marketId)] as const));
+  const fetched = Array.from(await getDailySeriesMany(symbols, marketId));
   const series = new Map<string, DailySeries>(fetched.flatMap(([s, d]) => (d ? [[s, d] as const] : [])));
   const failed = fetched.filter(([, d]) => !d).map(([s]) => s);
 
@@ -128,6 +128,8 @@ async function Validation() {
 
       <Caveats minN={minN} />
 
+      <VersionBoundaries spans={versionSpans(rows)} />
+
       <Tabs defaultValue="20">
         <TabsList>
           {HORIZONS.map((h) => (
@@ -163,6 +165,50 @@ async function Validation() {
         ))}
       </Tabs>
     </div>
+  );
+}
+
+const UNIVERSE_KO: Record<string, string> = {
+  db: "확장 유니버스 (지수 구성종목 + 거래대금 상위 + 기본 종목)",
+  baseline: "확장 유니버스 (커밋된 기준 목록)",
+  curated: "기본 추적 종목만",
+  "기록 없음": "기본 추적 종목 (v5 이전, 유니버스 미기록)",
+};
+
+/** Rule-version and universe boundaries (ch29: a new version is a new hypothesis). */
+function VersionBoundaries({ spans }: { spans: VersionSpan[] }) {
+  return (
+    <Section
+      title="판정 규칙·유니버스 경계"
+      description="가정값 버전이나 판정 모집단(유니버스)이 바뀐 날부터는 새 가설입니다. 시장 폭·RS 백분위가 모집단에 따라 달라지므로 경계를 넘어 섞어 평가하지 않습니다."
+    >
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>가정값 버전</TableHead>
+            <TableHead>기간</TableHead>
+            <TableHead className="text-right">거래일</TableHead>
+            <TableHead className="text-right">기록</TableHead>
+            <TableHead className="text-right">일평균 종목</TableHead>
+            <TableHead>유니버스</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {spans.map((v) => (
+            <TableRow key={v.version}>
+              <TableCell className="font-medium">{v.version}</TableCell>
+              <TableCell className="num text-xs">
+                {v.first} ~ {v.last}
+              </TableCell>
+              <TableCell className="num text-right">{v.days}</TableCell>
+              <TableCell className="num text-right">{v.rows.toLocaleString("ko-KR")}</TableCell>
+              <TableCell className="num text-right">{v.perDay.toFixed(0)}</TableCell>
+              <TableCell className="text-xs text-muted-foreground">{v.universes.map((u) => UNIVERSE_KO[u] ?? u).join(", ")}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </Section>
   );
 }
 

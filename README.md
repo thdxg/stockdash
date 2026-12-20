@@ -54,8 +54,54 @@ These are unvalidated rules, not financial advice.
 
 - Prices (`src/lib/market-data.ts`): Korean stocks/ETFs and the KOSPI/KOSDAQ indexes come from Naver's chart API (`api.stock.naver.com`), which has the confirmed KRX close and KRX-only volume. Yahoo's KRX daily bars were found to differ from the official close (e.g. 현대차 on 2026-12-18: Yahoo 272,500 vs KRX 274,500), so Yahoo is used only for US stocks, FX, commodities and crypto. Both are free, keyless and unofficial; to switch providers, reimplement `fetchHistory` with the same return shape.
 - The analysis is cached with `'use cache'` + `cacheLife('hours')`, so it reruns at most hourly. The **Refresh** button forces a rerun.
-- Edit the tracked universes in `src/lib/universe.ts` (US) and `src/lib/universe-kr.ts` (Korea). Korean stocks use KRX codes with a market suffix (`005930.KS` for KOSPI, `.KQ` for KOSDAQ) and Korean display names.
+- The **core stocks** per sector (sector ETFs, hand-picked names) live in `src/lib/universe.ts` (US) and `src/lib/universe-kr.ts` (Korea). Korean stocks use KRX codes with a market suffix (`005930.KS` for KOSPI, `.KQ` for KOSDAQ) and Korean display names. The analysed population is the wider universe below; the core stocks are always part of it.
 - Relative strength and the market stage use SPY (S&P 500) for the US and the KODEX 200 ETF for 코스피200 (not 코스피) in Korea; KOSDAQ (`.KQ`) stocks use the KOSDAQ index `^KQ11`. Yahoo has no VKOSPI, so Korea shows the benchmark's realized volatility instead.
+
+## Universe, price store and selection funnel (가정값 v5)
+
+Chart layer (ch12 선정 흐름, ch14 기본 필터). A wider universe changes breadth, RS percentiles and the decisions computed from them, so it shipped as `가정값 v5`; `/validation` shows where each rule version and universe starts.
+
+**Universe** (`src/lib/stock-universe/`, `data/universe/*.json`)
+- Korea: KOSPI 200 members (Naver `index/KPI200/enrollStocks`) + KOSDAQ 150 + the top 50 common stocks by the last session's trading value (`UNIVERSE_ASSUMED.valueTopN`, 가정값) + the core stocks. **No free KOSDAQ 150 constituent source was found** (KRX 정보데이터시스템 needs a login, Naver does not serve that index's members, ETF pages list the top 10 only), so the default is labeled **코스닥150 근사**: the 150 largest KOSDAQ common stocks by market cap. Paste the official list into `data/universe/kosdaq150.json` (an array of 6-digit codes) and it replaces the approximation.
+- US: S&P 500 ∪ Nasdaq-100 (Naver `index/.INX|.NDX/enrollStocks`), deduplicated, + core stocks.
+- Common stock: KRX codes ending in 0, not 스팩, not ETF (preferred shares stay out of breadth and fail the funnel's basic filter).
+- Sectors: Korean stocks take Naver's 업종 (79 groups) mapped to the sector ids by `KR_INDUSTRY_SECTOR` in `src/lib/stock-universe/sector-map.ts` (editable; unmapped industries keep the raw industry as their peer group). US stocks take the GICS sector (datasets/s-and-p-500-companies) → SPDR sector ETF, else an approximate TRBC mapping (Nasdaq-100-only names). Core stocks keep their hand-picked sector. Changing a mapping changes sector breadth: bump `ASSUMPTIONS_VERSION`.
+- Refresh: `NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts [kr|us]` rewrites `data/universe/<market>.json` (the committed fallback) and the `universe_members` table; the weekly cron `/api/cron/universe?market=` (Saturday 23:20/23:25 UTC) refreshes the table and refuses to save a list that shrank below 250 (KR) / 400 (US) members. 2026-12-21 run: KR 361 members (KOSPI 200 200, KOSDAQ approx 150, value top 50, core 76; overlaps counted once; 289 with a mapped sector) in 17.8 s; US 518 (S&P 500 503, Nasdaq-100 101, core 69; GICS 434, TRBC 15) in 2.5 s.
+
+**Price store** (`src/lib/prices/`, schema v7)
+- `price_bars` holds confirmed daily bars only (symbol, exchange-local date, OHLCV). `price_symbols` keeps per-symbol state (stored range, last success, failures, re-backfills), `price_runs` one row per batch.
+- Ingest (`runIngest`): per market inside a 45 s budget (`PRICE_ASSUMED`, below Vercel's 60 s limit). Symbols never stored and symbols that failed go first; the rest by oldest success; what does not fit is `remaining` for the next call. First run fetches 2 years; later runs fetch from 14 days before the last stored date. A symbol counts as done for the day only when the expected session's bar arrived (holidays are not modeled: a missing bar is simply checked again).
+- Politeness: at most 4 requests in flight with 120 ms between starts for Naver, 3 / 200 ms for Yahoo (`PROVIDER_PACE`, 가정값, no documented quota), one retry with backoff, failures recorded and retried first next run (after 5 consecutive failures a symbol moves to the back of the queue).
+- **Splits / 무상증자 / revised history**: the overlap window's stored closes are compared with the fresh ones; a difference over 2 % (`revisionTolerance`, 가정값) means the provider re-adjusted history, so the symbol's bars are replaced with a fresh 2-year fetch and the reason is logged (`price_symbols.last_rebackfill_reason`).
+- Analysis reads the stored bars (`loadStoredHistories`). While the session is open a **장중 잠정** bar is appended from two bulk list requests per index (Naver), never stored and never used for signals (KR lists carry price only: a flat display bar). Core stocks missing from the store are fetched live (at most 60); without a database the app falls back to the core stocks fetched live, labeled 기본 추적 종목만. Benchmarks, sector ETFs and tickers are always fetched live.
+- Crons (`vercel.json`): `/api/cron/prices?market=kr&batch=1..4` at 06:40–07:10 UTC (15:40–16:10 KST) before the KR decision record at 07:30 UTC; `market=us` at 21:10–21:40 UTC before 22:00 UTC. On Vercel's Hobby plan cron times are only accurate to the hour, so batches can arrive late; the decision record then uses whatever is stored, and stale symbols are left out of breadth and RS (see the snapshot notes).
+- Backfill or catch up by hand: `NODE_USE_ENV_PROXY=1 npx tsx scripts/backfill-prices.ts [kr|us|all]` (re-runnable, loops batches until nothing is left).
+
+Measured on 2026-12-21 (sandbox, Naver/Yahoo over a proxy, local PGlite):
+
+| Run | Symbols | Batches | Time | Failed | Notes |
+| --- | --- | --- | --- | --- | --- |
+| 2-year backfill, KR | 374 | 2 | 46.6 s | 0 (0.0 %) | 361 universe + 13 sector ETFs |
+| 2-year backfill, US | 529 | 3 | 107.9 s | 0 (0.0 %) | 518 universe + 11 sector ETFs |
+| 1-day incremental, KR (cron route) | 374 | 1 | 45.4 s | 0 (0.0 %) | 1 re-backfill: a simulated 1:2 split on 005930 was detected (50 % overlap difference) and replaced |
+| 1-day incremental, US (cron route) | 529 | 3 | 106.0 s (45.6 + 45.6 + 14.8) | 0 (0.0 %) | |
+| Snapshot + decision record, KR | 361 analysed | — | 27.4 s | — | includes the macro context |
+| Snapshot + decision record, US | 518 analysed | — | 22.4 s | — | |
+
+The incremental day was produced by removing the last stored session (2026-12-18) and re-running the cron batches, since no new session had closed when this was measured. Time is dominated by the request spacing, not by data size: an incremental KR batch takes as long as a backfill.
+
+**Selection funnel** (`src/lib/funnel.ts`, `/screener`). Seven stages in the book's order, each listing the count left and every removal with its reason; all cutoffs are 가정값 (`FUNNEL_ASSUMED`) and can be overridden in the page's form (query string, this view only: decisions, breadth and records are unchanged):
+1. 기본 필터 (ch14): common stock, not 거래정지 (Naver list status) or 관리종목 (Naver list), ≥ 200 confirmed bars, price not stale.
+2. 시장 내 RS (ch12): 60-day return percentile ≥ 70 over the whole universe.
+3. 거래대금 (ch07, ch14): 20-day median of close × volume ≥ KRW 3B / USD 10M, and the 5-day mean ÷ 20-day median ≥ 0.7.
+4. 업종 내 RS (ch12): percentile ≥ 50 within the sector (or the raw industry when unmapped); peer groups under 3 stocks pass with a note.
+5. A–F 위치 (ch13): types A and B.
+6. 이벤트·공시 (ch25): removes stocks with an event in the window or a trading-risk flag; 미확인 coverage stays, badged. Korean disclosures (one DART request per stock) are looked up only for stocks that pass stages 1–5 and the core stocks; the rest carry 공시 미조회 with the bulk trading status.
+7. 변동성·손절 거리 (ch16, ch03): ATR% ≤ 5 and the first structural stop candidate within 10 % of the close.
+
+Checks (universe composition, session dates, split detection, ingest plan, pacing, funnel stages, version spans): `npx tsx scripts/check-universe.ts`.
+
+**Watch list and holdings (privacy)**: they are always kept in the price store, and in the owner's views (portfolio; `/screener` when signed in) a watch/held stock outside the universe is ranked against the universe and run through the funnel, marked (관심·보유). They are **not** added to the public cached snapshot, breadth, RS percentiles or the decision log, so personal symbols never reach a shared cache and the recorded population stays the published universe.
 
 ## Events and disclosures (outside the book)
 
@@ -167,7 +213,7 @@ The first step toward validating the rules (ch29): the decisions are recorded ev
 | --- | --- | --- |
 | `DATABASE_URL` | On Vercel | Postgres connection string (Neon, Vercel Postgres, Supabase…). Tables are created automatically on first use. |
 | `APP_PASSWORD` | No | If set, the **whole site** (market pages included) requires logging in at `/login` (`src/proxy.ts`); private server actions also check the session themselves. |
-| `CRON_SECRET` | For the decision recorder | Any long random string. Vercel Cron sends it as `Authorization: Bearer …` to `/api/cron/record-decisions`; without it the recorder refuses to run. |
+| `CRON_SECRET` | For the crons | Any long random string. Vercel Cron sends it as `Authorization: Bearer …` to `/api/cron/*` (prices, universe, record-decisions); without it they refuse to run. |
 | `DART_API_KEY` | No | DART OpenAPI key (free, opendart.fss.or.kr) for Korean disclosures. Without it every Korean stock shows 공시 미확인. |
 | `FINNHUB_API_KEY` | No | Finnhub key (free plan) for US earnings dates. Without it only research-note dates are shown and coverage stays 미확인. |
 | `AUTH_SECRET` | With `APP_PASSWORD` in production | Any long random string; signs the session cookie (`openssl rand -base64 32`). |
@@ -176,6 +222,7 @@ The first step toward validating the rules (ch29): the decisions are recorded ev
 - **Database on Vercel**: Vercel project → Storage → Create Database → Neon (Postgres) → connect it to the project. The integration adds `DATABASE_URL` (the pooled URL is fine; the client disables prepared statements for poolers). Redeploy after adding variables. Elsewhere (Neon console, Supabase) copy the connection string into `DATABASE_URL`.
 - Without `DATABASE_URL` on Vercel the private pages show a setup notice instead of failing. Locally (no `DATABASE_URL`, not on Vercel) data is stored in an embedded Postgres (PGlite) under `.data/pglite` (git-ignored; override with `PGLITE_DIR`).
 - Personal data is always read at request time and never put in a shared cache.
+- **After the first deploy** (schema v7): run `scripts/refresh-universe.ts` and `scripts/backfill-prices.ts all` against the production `DATABASE_URL` once (or let the price crons backfill over a few days); until the store has bars the analysis falls back to the core stocks.
 
 ## Develop
 

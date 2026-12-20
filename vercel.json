@@ -1,7 +1,17 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
+    { "path": "/api/cron/prices?market=kr&batch=1", "schedule": "40 6 * * 1-5" },
+    { "path": "/api/cron/prices?market=kr&batch=2", "schedule": "50 6 * * 1-5" },
+    { "path": "/api/cron/prices?market=kr&batch=3", "schedule": "0 7 * * 1-5" },
+    { "path": "/api/cron/prices?market=kr&batch=4", "schedule": "10 7 * * 1-5" },
     { "path": "/api/cron/record-decisions?market=kr", "schedule": "30 7 * * 1-5" },
-    { "path": "/api/cron/record-decisions?market=us", "schedule": "0 22 * * 1-5" }
+    { "path": "/api/cron/prices?market=us&batch=1", "schedule": "10 21 * * 1-5" },
+    { "path": "/api/cron/prices?market=us&batch=2", "schedule": "20 21 * * 1-5" },
+    { "path": "/api/cron/prices?market=us&batch=3", "schedule": "30 21 * * 1-5" },
+    { "path": "/api/cron/prices?market=us&batch=4", "schedule": "40 21 * * 1-5" },
+    { "path": "/api/cron/record-decisions?market=us", "schedule": "0 22 * * 1-5" },
+    { "path": "/api/cron/universe?market=kr", "schedule": "20 23 * * 6" },
+    { "path": "/api/cron/universe?market=us", "schedule": "25 23 * * 6" }
   ]
 }

@@ -41,6 +41,8 @@ export type DecisionRow = {
   assumptionsVersion: string;
   /** Disclosure coverage at decision time; null on rows recorded before schema v4. */
   eventCheck: CoverageStatus | null;
+  /** Population the decision came from (snapshot.universe.tag); null before schema v7. */
+  universe: string | null;
   createdAt?: string;
 };
 
@@ -72,6 +74,7 @@ export function rowsFromSnapshot(snap: Snapshot): { tradeDate: string | null; ro
       sectorId: s.sectorId,
       assumptionsVersion: snap.assumptions,
       eventCheck: s.decision.eventCheck,
+      universe: snap.universe.tag,
     });
   }
   return { tradeDate, rows, stale };
@@ -118,12 +121,23 @@ export async function recordDecisions(
     };
   }
 
+  // Multi-row upserts: the wide universe is several hundred rows per market and day.
   await db.transaction(async (tx) => {
-    for (const r of rows) {
+    for (let i = 0; i < rows.length; i += 200) {
+      const part = rows.slice(i, i + 200);
+      const params: unknown[] = [];
+      const values = part
+        .map((r) => {
+          params.push(r.tradeDate, r.market, r.symbol, r.close, r.decision, JSON.stringify(r.waitFlags), r.maType, r.score, r.marketStage, r.sectorId, r.assumptionsVersion, r.eventCheck, r.universe);
+          const k = params.length - 13;
+          const ph = Array.from({ length: 13 }, (_, j) => (j === 5 ? `$${k + j + 1}::jsonb` : `$${k + j + 1}`));
+          return `(${ph.join(", ")}, now())`;
+        })
+        .join(", ");
       await tx.query(
         `INSERT INTO decision_snapshots
-           (trade_date, market, symbol, close, decision, wait_flags, ma_type, score, market_stage, sector_id, assumptions_version, event_check, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, $11, $12, now())
+           (trade_date, market, symbol, close, decision, wait_flags, ma_type, score, market_stage, sector_id, assumptions_version, event_check, universe, created_at)
+         VALUES ${values}
          ON CONFLICT (trade_date, market, symbol) DO UPDATE SET
            close = EXCLUDED.close,
            decision = EXCLUDED.decision,
@@ -134,21 +148,9 @@ export async function recordDecisions(
            sector_id = EXCLUDED.sector_id,
            assumptions_version = EXCLUDED.assumptions_version,
            event_check = EXCLUDED.event_check,
+           universe = EXCLUDED.universe,
            created_at = now()`,
-        [
-          r.tradeDate,
-          r.market,
-          r.symbol,
-          r.close,
-          r.decision,
-          JSON.stringify(r.waitFlags),
-          r.maType,
-          r.score,
-          r.marketStage,
-          r.sectorId,
-          r.assumptionsVersion,
-          r.eventCheck,
-        ],
+        params,
       );
     }
   });
@@ -168,6 +170,7 @@ type DbRow = {
   sector_id: string | null;
   assumptions_version: string;
   event_check: string | null;
+  universe: string | null;
   created_at: Date | string;
 };
 
@@ -190,6 +193,7 @@ export async function listDecisionRows(marketId: MarketId): Promise<DecisionRow[
     sectorId: r.sector_id,
     assumptionsVersion: r.assumptions_version,
     eventCheck: (r.event_check as CoverageStatus | null) ?? null,
+    universe: r.universe ?? null,
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
   }));
 }

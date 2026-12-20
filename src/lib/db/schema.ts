@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -209,6 +209,81 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
       `ALTER TABLE positions ADD COLUMN IF NOT EXISTS exit_plan jsonb NOT NULL DEFAULT '{}'::jsonb`,
       // 보유 판단 카드 (outside the book): reason, what would make the owner re-judge, cycle, chart conditions.
       `ALTER TABLE positions ADD COLUMN IF NOT EXISTS hold_card jsonb`,
+    ],
+  },
+  {
+    version: 7,
+    statements: [
+      // Daily bars (public market data): confirmed closes only, never the 장중 잠정 bar.
+      // d = the exchange-local trading date, t = the provider's bar time (unix seconds).
+      `CREATE TABLE IF NOT EXISTS price_bars (
+         symbol text NOT NULL,
+         d text NOT NULL,
+         t double precision NOT NULL,
+         o double precision NOT NULL,
+         h double precision NOT NULL,
+         l double precision NOT NULL,
+         c double precision NOT NULL,
+         v double precision NOT NULL,
+         PRIMARY KEY (symbol, d)
+       )`,
+      `CREATE INDEX IF NOT EXISTS price_bars_d_idx ON price_bars (d)`,
+      // Ingest state per symbol: what is stored, when it last succeeded, failures to retry.
+      `CREATE TABLE IF NOT EXISTS price_symbols (
+         symbol text PRIMARY KEY,
+         market text NOT NULL,
+         name text NOT NULL DEFAULT '',
+         currency text NOT NULL DEFAULT '',
+         exchange text NOT NULL DEFAULT '',
+         bars integer NOT NULL DEFAULT 0,
+         first_d text,
+         last_d text,
+         checked_d text,
+         last_ok_at timestamptz,
+         last_attempt_at timestamptz,
+         fail_count integer NOT NULL DEFAULT 0,
+         last_error text,
+         backfilled_at timestamptz,
+         rebackfills integer NOT NULL DEFAULT 0,
+         last_rebackfill_reason text
+       )`,
+      // One row per ingest batch (timings and failure rate).
+      `CREATE TABLE IF NOT EXISTS price_runs (
+         id text PRIMARY KEY,
+         market text NOT NULL,
+         started_at timestamptz NOT NULL,
+         duration_ms integer NOT NULL,
+         targets integer NOT NULL,
+         processed integer NOT NULL,
+         ok integer NOT NULL,
+         failed integer NOT NULL,
+         backfilled integer NOT NULL,
+         rebackfilled integer NOT NULL,
+         remaining integer NOT NULL,
+         errors jsonb NOT NULL DEFAULT '[]'::jsonb
+       )`,
+      // The tracked universe (index members, 거래대금 상위, core stocks) with sector mapping.
+      `CREATE TABLE IF NOT EXISTS universe_members (
+         market text NOT NULL,
+         symbol text NOT NULL,
+         name text NOT NULL,
+         sources jsonb NOT NULL DEFAULT '[]'::jsonb,
+         sector_id text,
+         industry text,
+         sector_basis text NOT NULL,
+         common boolean NOT NULL,
+         as_of text NOT NULL,
+         PRIMARY KEY (market, symbol)
+       )`,
+      `CREATE TABLE IF NOT EXISTS universe_meta (
+         market text PRIMARY KEY,
+         as_of text NOT NULL,
+         counts jsonb NOT NULL,
+         notes jsonb NOT NULL DEFAULT '[]'::jsonb,
+         refreshed_at timestamptz NOT NULL DEFAULT now()
+       )`,
+      // Which universe a recorded decision came from (wide universe vs the curated list).
+      `ALTER TABLE decision_snapshots ADD COLUMN IF NOT EXISTS universe text`,
     ],
   },
 ];
