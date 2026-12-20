@@ -1,0 +1,529 @@
+"use server";
+
+// Server actions for the private operations side. Every action checks access
+// itself (requireAccess) — proxy.ts is not the only guard — and returns an
+// ActionResult instead of throwing, so client forms can show the error.
+
+import { refresh } from "next/cache";
+import { AccessError, requireAccess } from "@/lib/portfolio-session";
+import { DbNotConfiguredError } from "@/lib/db/client";
+import {
+  type Backup,
+  closePosition,
+  createPositionFromPlan,
+  deletePlan,
+  deletePosition,
+  deleteTrade,
+  getPlan,
+  getPosition,
+  getSettings,
+  getTrade,
+  importAll,
+  newId,
+  saveSettings,
+  today,
+  upsertPlan,
+  upsertPosition,
+  upsertTrade,
+} from "@/lib/portfolio-store";
+import {
+  type ActionResult,
+  CHECKLIST_STEPS,
+  type CheckState,
+  type Checklist,
+  MARKET_CURRENCY,
+  type Market,
+  type Plan,
+  type PlanDecision,
+  type PlanStatus,
+  type Position,
+  RULE_KEYS,
+  type RuleFlag,
+  type RuleFlags,
+  type Settings,
+  marketOf,
+  mergeSettings,
+  normalizeSymbol,
+} from "@/lib/portfolio-types";
+import { positionSize } from "@/lib/risk";
+
+class InvalidInput extends Error {}
+
+async function guarded<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
+  try {
+    await requireAccess();
+    const data = await fn();
+    return { ok: true, data } as ActionResult<T>;
+  } catch (e) {
+    if (e instanceof AccessError) return { ok: false, error: e.message, code: e.code };
+    if (e instanceof DbNotConfiguredError) return { ok: false, error: e.message, code: "not-configured" };
+    if (e instanceof InvalidInput) return { ok: false, error: e.message, code: "invalid" };
+    console.error("[portfolio action]", e);
+    return { ok: false, error: e instanceof Error ? e.message : "저장하지 못했습니다.", code: "db" };
+  }
+}
+
+// --- form parsing helpers ---------------------------------------------------
+
+const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
+function optNum(f: FormData, k: string): number | null {
+  const raw = text(f, k).replace(/,/g, "");
+  if (raw === "") return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) throw new InvalidInput(`${k}: 숫자가 아닙니다.`);
+  return n;
+}
+function reqNum(f: FormData, k: string, label: string): number {
+  const n = optNum(f, k);
+  if (n == null) throw new InvalidInput(`${label}을(를) 입력하세요.`);
+  return n;
+}
+const numList = (s: string) =>
+  s
+    .split(/[\s,/]+/)
+    .map((x) => Number(x.replace(/,/g, "")))
+    .filter((x) => Number.isFinite(x) && x > 0);
+const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s);
+
+// --- settings ----------------------------------------------------------------
+
+export async function saveSettingsAction(_prev: unknown, f: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const pct = (k: string, label: string, max = 100) => {
+      const n = reqNum(f, k, label);
+      if (n < 0 || n > max) throw new InvalidInput(`${label}은(는) 0~${max} 사이여야 합니다.`);
+      return n;
+    };
+    const s: Settings = {
+      riskPerTradePct: pct("riskPerTradePct", "거래당 위험 %", 10),
+      maxOpenRiskPct: pct("maxOpenRiskPct", "총 열린 위험 한도 %", 100),
+      maxPositionWeightPct: pct("maxPositionWeightPct", "종목 비중 한도 %"),
+      maxStopDistancePct: pct("maxStopDistancePct", "최대 손절 거리 %"),
+      atrMultiple: pct("atrMultiple", "ATR 배수", 10),
+      minSampleSize: Math.round(pct("minSampleSize", "최소 표본 수", 10_000)),
+      accounts: {
+        kr: { equity: reqNum(f, "kr.equity", "한국 계좌 평가금액"), cash: reqNum(f, "kr.cash", "한국 가용 현금") },
+        us: { equity: reqNum(f, "us.equity", "미국 계좌 평가금액"), cash: reqNum(f, "us.cash", "미국 가용 현금") },
+      },
+      fxUsdKrw: reqNum(f, "fxUsdKrw", "원/달러 환율"),
+      costs: {
+        kr: {
+          commissionPct: pct("kr.commissionPct", "한국 수수료 %", 5),
+          sellTaxPct: pct("kr.sellTaxPct", "한국 매도세 %", 5),
+          slippagePct: pct("kr.slippagePct", "한국 슬리피지 %", 5),
+        },
+        us: {
+          commissionPct: pct("us.commissionPct", "미국 수수료 %", 5),
+          sellTaxPct: pct("us.sellTaxPct", "미국 매도 비용 %", 5),
+          slippagePct: pct("us.slippagePct", "미국 슬리피지 %", 5),
+        },
+      },
+      fractionalUs: f.get("fractionalUs") === "on",
+    };
+    await saveSettings(s);
+    refresh();
+  });
+}
+
+/** Settings slice the position calculator needs, per market. null = not available (no access / no DB). */
+export type CalculatorSettings = {
+  market: Market;
+  currency: string;
+  equity: number;
+  cash: number;
+  riskPerTradePct: number;
+  maxPositionWeightPct: number;
+  maxStopDistancePct: number;
+  atrMultiple: number;
+  fractional: boolean;
+  costs: Settings["costs"][Market];
+};
+
+export async function getCalculatorSettings(symbol: string): Promise<CalculatorSettings | null> {
+  const r = await guarded(async () => calculatorSettingsFrom(await getSettings(), marketOf(symbol)));
+  return r.ok ? r.data : null;
+}
+
+function calculatorSettingsFrom(s: Settings, market: Market): CalculatorSettings {
+  return {
+    market,
+    currency: MARKET_CURRENCY[market],
+    equity: s.accounts[market].equity,
+    cash: s.accounts[market].cash,
+    riskPerTradePct: s.riskPerTradePct,
+    maxPositionWeightPct: s.maxPositionWeightPct,
+    maxStopDistancePct: s.maxStopDistancePct,
+    atrMultiple: s.atrMultiple,
+    fractional: market === "us" && s.fractionalUs,
+    costs: s.costs[market],
+  };
+}
+
+// --- plans -------------------------------------------------------------------
+
+/** Quick plan from the calculator (draft). Returns the new plan id. */
+export async function createPlanFromCalculator(input: {
+  symbol: string;
+  name?: string;
+  entry: number;
+  stop: number;
+  stopReason?: string;
+  target?: number | null;
+  qty: number;
+}): Promise<ActionResult<{ id: string }>> {
+  return guarded(async () => {
+    const symbol = normalizeSymbol(input.symbol);
+    if (!symbol) throw new InvalidInput("종목 코드가 없습니다.");
+    const market = marketOf(symbol);
+    const now = new Date().toISOString();
+    const plan: Plan = {
+      id: newId(),
+      symbol,
+      name: input.name ?? "",
+      market,
+      currency: MARKET_CURRENCY[market],
+      strategy: "",
+      status: "draft",
+      decision: "watch",
+      checklist: {},
+      entry: input.entry,
+      maxEntry: null,
+      stop: input.stop,
+      stopReason: input.stopReason ?? "",
+      targets: input.target ? [input.target] : [],
+      qty: input.qty,
+      invalidation: "",
+      cancelConditions: "",
+      scenarios: { up: "", side: "", down: "" },
+      notes: "",
+      positionId: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await upsertPlan(plan);
+    return { id: plan.id };
+  });
+}
+
+/**
+ * Create or update a plan. Rules (ch26): a plan can only become 'active'
+ * (실행 대기) when the decision is 매수 검토, entry/stop/stop reason/qty are
+ * filled, no checklist step is 미확인, and the size calculator does not refuse it.
+ */
+export async function savePlanAction(_prev: unknown, f: FormData): Promise<ActionResult<{ id: string }>> {
+  return guarded(async () => {
+    const id = text(f, "id");
+    const existing = id ? await getPlan(id) : null;
+    if (existing && (existing.status === "executed" || existing.status === "cancelled")) {
+      throw new InvalidInput("체결·취소된 계획은 수정하지 않습니다 (판단 당시 기록 보존). 메모는 매매일지에 남기세요.");
+    }
+    const symbol = normalizeSymbol(text(f, "symbol"));
+    if (!symbol) throw new InvalidInput("종목 코드를 입력하세요.");
+    const market = marketOf(symbol);
+    const checklist: Checklist = {};
+    for (const s of CHECKLIST_STEPS) {
+      const st = text(f, `check.${s.key}`) as CheckState;
+      checklist[s.key] = { state: ["met", "unmet", "unknown"].includes(st) ? st : "unknown", note: text(f, `note.${s.key}`) };
+    }
+    const decision = (["buy", "watch", "exclude"].includes(text(f, "decision")) ? text(f, "decision") : "watch") as PlanDecision;
+    const status = (["draft", "active", "cancelled"].includes(text(f, "status")) ? text(f, "status") : "draft") as PlanStatus;
+    const now = new Date().toISOString();
+    const plan: Plan = {
+      id: existing?.id ?? newId(),
+      symbol,
+      name: text(f, "name"),
+      market,
+      currency: MARKET_CURRENCY[market],
+      strategy: text(f, "strategy"),
+      status,
+      decision,
+      checklist,
+      entry: optNum(f, "entry"),
+      maxEntry: optNum(f, "maxEntry"),
+      stop: optNum(f, "stop"),
+      stopReason: text(f, "stopReason"),
+      targets: numList(text(f, "targets")),
+      qty: optNum(f, "qty"),
+      invalidation: text(f, "invalidation"),
+      cancelConditions: text(f, "cancelConditions"),
+      scenarios: { up: text(f, "scenario.up"), side: text(f, "scenario.side"), down: text(f, "scenario.down") },
+      notes: text(f, "notes"),
+      positionId: existing?.positionId ?? null,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    };
+    if (plan.status === "active") {
+      const missing = planMissing(plan);
+      if (missing.length) throw new InvalidInput(`'실행 대기'로 둘 수 없습니다: ${missing.join(", ")}`);
+      const s = await getSettings();
+      const size = positionSize({
+        equity: s.accounts[market].equity,
+        riskPct: s.riskPerTradePct,
+        entry: plan.entry!,
+        stop: plan.stop!,
+        maxStopDistancePct: s.maxStopDistancePct,
+      });
+      if (size.refusal) throw new InvalidInput(`'실행 대기'로 둘 수 없습니다: ${size.refusal}`);
+    }
+    await upsertPlan(plan);
+    refresh();
+    return { id: plan.id };
+  });
+}
+
+/** What still blocks a plan from being 'active' (shown on the card as well). */
+function planMissing(p: Plan): string[] {
+  const m: string[] = [];
+  if (p.decision !== "buy") m.push("결정이 '매수 검토'가 아님");
+  if (!(p.entry && p.entry > 0)) m.push("진입가");
+  if (!(p.stop && p.stop > 0)) m.push("손절가");
+  if (p.entry && p.stop && p.stop >= p.entry) m.push("손절가 < 진입가");
+  if (!p.stopReason) m.push("손절 근거(구조)");
+  if (!(p.qty && p.qty > 0)) m.push("수량");
+  if (!p.invalidation) m.push("무효화·재검토 조건");
+  const unknown = CHECKLIST_STEPS.filter((s) => (p.checklist[s.key]?.state ?? "unknown") === "unknown").map((s) => s.label);
+  if (unknown.length) m.push(`미확인 단계(${unknown.join("·")})`);
+  return m;
+}
+
+export async function setPlanStatusAction(id: string, status: PlanStatus): Promise<ActionResult> {
+  return guarded(async () => {
+    const p = await getPlan(id);
+    if (!p) throw new InvalidInput("계획을 찾을 수 없습니다.");
+    if (p.status === "executed") throw new InvalidInput("체결된 계획은 상태를 바꾸지 않습니다.");
+    if (status === "active") {
+      const missing = planMissing(p);
+      if (missing.length) throw new InvalidInput(`'실행 대기'로 둘 수 없습니다: ${missing.join(", ")}`);
+    }
+    if (status === "executed") throw new InvalidInput("체결 처리는 '포지션으로 전환'을 사용하세요.");
+    await upsertPlan({ ...p, status });
+    refresh();
+  });
+}
+
+export async function deletePlanAction(id: string): Promise<ActionResult> {
+  return guarded(async () => {
+    const p = await getPlan(id);
+    if (p?.status === "executed") throw new InvalidInput("체결된 계획은 포지션·일지와 연결되어 있어 삭제하지 않습니다.");
+    await deletePlan(id);
+    refresh();
+  });
+}
+
+/**
+ * Convert an active plan into an open position with the ACTUAL fill (ch30:
+ * a worse fill changes the risk — the result reports the recomputed 1R).
+ */
+export async function convertPlanAction(_prev: unknown, f: FormData): Promise<ActionResult<{ positionId: string; warnings: string[] }>> {
+  return guarded(async () => {
+    const plan = await getPlan(text(f, "planId"));
+    if (!plan) throw new InvalidInput("계획을 찾을 수 없습니다.");
+    if (plan.status !== "active") throw new InvalidInput("'실행 대기' 상태의 계획만 포지션으로 전환합니다.");
+    const fill = reqNum(f, "fillPrice", "체결가");
+    const qty = reqNum(f, "qty", "체결 수량");
+    const date = text(f, "date") || today();
+    if (!isDate(date)) throw new InvalidInput("날짜 형식은 YYYY-MM-DD 입니다.");
+    if (!(qty > 0) || !(fill > 0)) throw new InvalidInput("체결가·수량은 0보다 커야 합니다.");
+    const stop = plan.stop!;
+    if (stop >= fill) throw new InvalidInput("체결가가 손절가 이하입니다 — 진입하지 않습니다.");
+    const s = await getSettings();
+    const warnings: string[] = [];
+    if (plan.maxEntry && fill > plan.maxEntry) warnings.push(`체결가가 허용 최대 진입가 ${plan.maxEntry}를 넘었습니다 (추격).`);
+    const plannedRisk = plan.entry && plan.qty ? (plan.entry - stop) * plan.qty : null;
+    const actualRisk = (fill - stop) * qty;
+    if (plannedRisk && actualRisk > plannedRisk * 1.0001) {
+      warnings.push(`체결 차이로 계획 위험이 ${Math.round(plannedRisk).toLocaleString()} → ${Math.round(actualRisk).toLocaleString()}로 커졌습니다.`);
+    }
+    const fees = optNum(f, "fees") ?? (fill * qty * (s.costs[plan.market].commissionPct + s.costs[plan.market].slippagePct)) / 100;
+    const now = new Date().toISOString();
+    const pos: Position = {
+      id: newId(),
+      planId: plan.id,
+      symbol: plan.symbol,
+      name: plan.name,
+      market: plan.market,
+      currency: plan.currency,
+      strategy: plan.strategy,
+      entryDate: date,
+      entryPrice: fill,
+      initialQty: qty,
+      qty,
+      initialStop: stop,
+      plannedStop: stop,
+      stop,
+      stopHistory: [{ date, from: null, to: stop, reason: plan.stopReason || "계획 손절" }],
+      targets: plan.targets,
+      entryFees: fees,
+      entryReason: [plan.strategy, plan.stopReason && `손절 근거: ${plan.stopReason}`].filter(Boolean).join(" · "),
+      notes: warnings.join("\n"),
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    };
+    await createPositionFromPlan(pos, plan.id);
+    refresh();
+    return { positionId: pos.id, warnings };
+  });
+}
+
+// --- positions ---------------------------------------------------------------
+
+/** Manual position entry (a trade made without a plan is recorded as such). */
+export async function addPositionAction(_prev: unknown, f: FormData): Promise<ActionResult<{ id: string }>> {
+  return guarded(async () => {
+    const symbol = normalizeSymbol(text(f, "symbol"));
+    if (!symbol) throw new InvalidInput("종목 코드를 입력하세요.");
+    const market = marketOf(symbol);
+    const entry = reqNum(f, "entryPrice", "진입가");
+    const qty = reqNum(f, "qty", "수량");
+    const stop = optNum(f, "stop");
+    const date = text(f, "entryDate") || today();
+    if (!isDate(date)) throw new InvalidInput("날짜 형식은 YYYY-MM-DD 입니다.");
+    if (!(entry > 0 && qty > 0)) throw new InvalidInput("진입가·수량은 0보다 커야 합니다.");
+    if (stop != null && stop >= entry) throw new InvalidInput("손절가는 진입가보다 낮아야 합니다 (매수 포지션).");
+    const s = await getSettings();
+    const now = new Date().toISOString();
+    const pos: Position = {
+      id: newId(),
+      planId: null,
+      symbol,
+      name: text(f, "name"),
+      market,
+      currency: MARKET_CURRENCY[market],
+      strategy: text(f, "strategy"),
+      entryDate: date,
+      entryPrice: entry,
+      initialQty: qty,
+      qty,
+      initialStop: stop,
+      plannedStop: null,
+      stop,
+      stopHistory: stop != null ? [{ date, from: null, to: stop, reason: text(f, "stopReason") || "최초 손절" }] : [],
+      targets: numList(text(f, "targets")),
+      entryFees: optNum(f, "fees") ?? (entry * qty * (s.costs[market].commissionPct + s.costs[market].slippagePct)) / 100,
+      entryReason: text(f, "entryReason"),
+      notes: "계획서 없이 등록된 포지션",
+      status: "open",
+      createdAt: now,
+      updatedAt: now,
+    };
+    await upsertPosition(pos);
+    refresh();
+    return { id: pos.id };
+  });
+}
+
+/** Move the stop. Lowering a long stop is allowed but recorded as 위험 확대 (ch27). */
+export async function updateStopAction(_prev: unknown, f: FormData): Promise<ActionResult<{ widened: boolean }>> {
+  return guarded(async () => {
+    const p = await getPosition(text(f, "id"));
+    if (!p || p.status !== "open") throw new InvalidInput("열린 포지션이 아닙니다.");
+    const to = reqNum(f, "stop", "새 손절가");
+    if (!(to > 0)) throw new InvalidInput("손절가는 0보다 커야 합니다.");
+    const reason = text(f, "reason");
+    const widened = p.stop != null && to < p.stop;
+    if (widened && !reason) throw new InvalidInput("손절선을 낮추려면 근거를 적어야 합니다 (위험 확대).");
+    const date = today();
+    await upsertPosition({
+      ...p,
+      stop: to,
+      initialStop: p.initialStop ?? to,
+      stopHistory: [...p.stopHistory, { date, from: p.stop, to, reason: reason || (widened ? "" : "손절 상향") }],
+    });
+    refresh();
+    return { widened };
+  });
+}
+
+export async function closePositionAction(_prev: unknown, f: FormData): Promise<ActionResult<{ tradeId: string }>> {
+  return guarded(async () => {
+    const id = text(f, "id");
+    const p = await getPosition(id);
+    if (!p || p.status !== "open") throw new InvalidInput("열린 포지션이 아닙니다.");
+    const exitPrice = reqNum(f, "exitPrice", "청산가");
+    const qty = reqNum(f, "qty", "청산 수량");
+    if (!(exitPrice > 0)) throw new InvalidInput("청산가는 0보다 커야 합니다.");
+    if (!(qty > 0) || qty > p.qty + 1e-9) throw new InvalidInput(`청산 수량은 0 초과 ${p.qty} 이하입니다.`);
+    const exitDate = text(f, "exitDate") || today();
+    if (!isDate(exitDate)) throw new InvalidInput("날짜 형식은 YYYY-MM-DD 입니다.");
+    const s = await getSettings();
+    const c = s.costs[p.market];
+    const fees = optNum(f, "fees") ?? (exitPrice * qty * (c.commissionPct + c.slippagePct + c.sellTaxPct)) / 100;
+    const t = await closePosition(id, {
+      exitDate,
+      exitPrice,
+      qty,
+      fees,
+      exitType: text(f, "exitType"),
+      exitReason: text(f, "exitReason"),
+    });
+    refresh();
+    return { tradeId: t.id };
+  });
+}
+
+export async function deletePositionAction(id: string): Promise<ActionResult> {
+  return guarded(async () => {
+    await deletePosition(id);
+    refresh();
+  });
+}
+
+// --- journal -----------------------------------------------------------------
+
+export async function saveTradeReviewAction(_prev: unknown, f: FormData): Promise<ActionResult> {
+  return guarded(async () => {
+    const t = await getTrade(text(f, "id"));
+    if (!t) throw new InvalidInput("거래를 찾을 수 없습니다.");
+    const ruleFlags: RuleFlags = {};
+    for (const r of RULE_KEYS) {
+      const v = text(f, `rule.${r.key}`) as RuleFlag;
+      if (["met", "unmet", "na"].includes(v)) ruleFlags[r.key] = v;
+    }
+    await upsertTrade({
+      ...t,
+      ruleFlags,
+      tags: text(f, "tags")
+        .split(/[,#\s]+/)
+        .map((x) => x.trim())
+        .filter(Boolean),
+      mistake: text(f, "mistake"),
+      exitReason: text(f, "exitReason") || t.exitReason,
+      entryReason: text(f, "entryReason") || t.entryReason,
+      review: text(f, "review"),
+      updatedAt: new Date().toISOString(),
+    });
+    refresh();
+  });
+}
+
+export async function deleteTradeAction(id: string): Promise<ActionResult> {
+  return guarded(async () => {
+    await deleteTrade(id);
+    refresh();
+  });
+}
+
+// --- backup ------------------------------------------------------------------
+
+export async function importBackupAction(_prev: unknown, f: FormData): Promise<ActionResult<{ counts: string }>> {
+  return guarded(async () => {
+    const file = f.get("file");
+    if (!(file instanceof File) || file.size === 0) throw new InvalidInput("백업 JSON 파일을 선택하세요.");
+    if (f.get("confirm") !== "on") throw new InvalidInput("기존 데이터를 모두 대체한다는 확인란을 체크하세요.");
+    let b: Backup;
+    try {
+      b = JSON.parse(await file.text()) as Backup;
+    } catch {
+      throw new InvalidInput("JSON 형식이 아닙니다.");
+    }
+    if (b?.app !== "stockdash" || !Array.isArray(b.plans) || !Array.isArray(b.positions) || !Array.isArray(b.trades)) {
+      throw new InvalidInput("StockDash 백업 파일이 아닙니다.");
+    }
+    await importAll({ ...b, settings: mergeSettings(b.settings), watchlist: Array.isArray(b.watchlist) ? b.watchlist : [] });
+    refresh();
+    return {
+      counts: `계획 ${b.plans.length} · 포지션 ${b.positions.length} · 거래 ${b.trades.length} · 관심 ${b.watchlist?.length ?? 0}`,
+    };
+  });
+}
