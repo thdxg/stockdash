@@ -95,7 +95,7 @@ The owner's side of the one-person investment firm, following 「차트로 결�
 | Variable | Required | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | On Vercel | Postgres connection string (Neon, Vercel Postgres, Supabase…). Tables are created automatically on first use. |
-| `APP_PASSWORD` | No | If set, the private pages and their server actions require logging in at `/login`. |
+| `APP_PASSWORD` | No | If set, the **whole site** (market pages included) requires logging in at `/login` (`src/proxy.ts`); private server actions also check the session themselves. |
 | `AUTH_SECRET` | With `APP_PASSWORD` in production | Any long random string; signs the session cookie (`openssl rand -base64 32`). |
 
 - **Without `APP_PASSWORD` there is no login**: anyone who has the URL can read and edit the portfolio, plans and journal. Set `APP_PASSWORD` and `AUTH_SECRET` if the deployment URL may be shared.

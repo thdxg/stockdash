@@ -85,7 +85,7 @@ export async function checkPassword(input: string, secret: string): Promise<bool
 
 /** Only same-site relative paths are allowed as a post-login destination. */
 export function safeNext(next: unknown): string {
-  return typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? next : "/portfolio";
+  return typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/login") ? next : "/";
 }
 
 export const PRIVATE_PREFIXES = ["/portfolio", "/plans", "/journal", "/settings"];

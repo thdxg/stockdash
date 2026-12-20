@@ -29,9 +29,9 @@ async function Login({ searchParams }: { searchParams: PageProps<"/login">["sear
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Lock className="size-4" /> 운영 페이지 로그인
+          <Lock className="size-4" /> StockDash 로그인
         </CardTitle>
-        <CardDescription>포트폴리오·매매계획·매매일지·설정은 소유자 전용입니다.</CardDescription>
+        <CardDescription>이 사이트는 소유자 전용입니다. 비밀번호를 입력하세요.</CardDescription>
       </CardHeader>
       <CardContent>
         {m.mode === "misconfigured" ? (
