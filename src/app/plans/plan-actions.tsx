@@ -58,16 +58,23 @@ export function PlanStatusButtons({ plan }: { plan: Plan }) {
 
 export function ConvertDialog({ plan, price }: { plan: Plan; price: number | null }) {
   const [open, setOpen] = useState(false);
-  const [state, action, pending] = useActionState(convertPlanAction, null);
+  const router = useRouter();
+  // The plan card unmounts once the plan is executed, so go straight to the new position.
+  const [state, action, pending] = useActionState(async (prev: unknown, f: FormData) => {
+    const r = await convertPlanAction(prev, f);
+    if (r.ok) {
+      setOpen(false);
+      router.push(`/portfolio#pos-${r.data.positionId}`);
+    }
+    return r;
+  }, null);
   const [fill, setFill] = useState(String(plan.entry ?? price ?? ""));
   const [qty, setQty] = useState(String(plan.qty ?? ""));
-  const router = useRouter();
   const f = Number(fill);
   const q = Number(qty);
   const stop = plan.stop ?? 0;
   const plannedRisk = (plan.entry ?? 0) - stop > 0 && plan.qty ? ((plan.entry ?? 0) - stop) * plan.qty : null;
   const actualRisk = f > stop && q > 0 ? (f - stop) * q : null;
-  const done = state?.ok ? state.data : null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -82,19 +89,6 @@ export function ConvertDialog({ plan, price }: { plan: Plan; price: number | nul
             실제 체결가와 수량을 입력합니다. 체결이 불리하면 위험이 커지므로 수량을 다시 계산하거나 진입을 취소하세요 (ch30).
           </DialogDescription>
         </DialogHeader>
-        {done ? (
-          <div className="space-y-3 text-sm">
-            <p>포지션을 만들었습니다.</p>
-            {done.warnings.map((w) => (
-              <p key={w} className="text-amber-700 dark:text-amber-400">
-                {w}
-              </p>
-            ))}
-            <DialogFooter>
-              <Button onClick={() => router.push("/portfolio")}>포트폴리오로</Button>
-            </DialogFooter>
-          </div>
-        ) : (
           <form action={action} className="grid grid-cols-2 gap-3">
             <input type="hidden" name="planId" value={plan.id} />
             <Field label="체결일">
@@ -126,7 +120,6 @@ export function ConvertDialog({ plan, price }: { plan: Plan; price: number | nul
               </Button>
             </DialogFooter>
           </form>
-        )}
       </DialogContent>
     </Dialog>
   );

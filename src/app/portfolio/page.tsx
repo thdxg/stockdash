@@ -269,7 +269,7 @@ function PositionsTable({ rows }: { rows: PositionView[] }) {
           {rows.map((r) => {
             const c = r.p.currency;
             return (
-              <TableRow key={r.p.id} className="align-top">
+              <TableRow key={r.p.id} id={`pos-${r.p.id}`} className="scroll-mt-20 align-top">
                 <TableCell>
                   <Link href={`/stock/${encodeURIComponent(r.p.symbol)}`} className="font-medium hover:underline">
                     {r.p.name || r.p.symbol}
@@ -278,6 +278,9 @@ function PositionsTable({ rows }: { rows: PositionView[] }) {
                     {r.p.symbol} · {r.p.entryDate}
                     {r.p.strategy && ` · ${r.p.strategy}`}
                   </div>
+                  {r.p.planId && r.p.notes && (
+                    <p className="mt-1 max-w-72 text-[11px] whitespace-pre-line text-amber-700 dark:text-amber-400">{r.p.notes}</p>
+                  )}
                   {r.warnings.length > 0 && (
                     <ul className="mt-1 space-y-0.5">
                       {r.warnings.map((w) => (

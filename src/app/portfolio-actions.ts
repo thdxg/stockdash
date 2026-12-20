@@ -46,6 +46,7 @@ import {
   normalizeSymbol,
 } from "@/lib/portfolio-types";
 import { positionSize } from "@/lib/risk";
+import { fmtMoney, fmtPx } from "@/components/portfolio/fmt";
 
 class InvalidInput extends Error {}
 
@@ -328,11 +329,11 @@ export async function convertPlanAction(_prev: unknown, f: FormData): Promise<Ac
     if (stop >= fill) throw new InvalidInput("체결가가 손절가 이하입니다 — 진입하지 않습니다.");
     const s = await getSettings();
     const warnings: string[] = [];
-    if (plan.maxEntry && fill > plan.maxEntry) warnings.push(`체결가가 허용 최대 진입가 ${plan.maxEntry}를 넘었습니다 (추격).`);
+    if (plan.maxEntry && fill > plan.maxEntry) warnings.push(`체결가가 허용 최대 진입가 ${fmtPx(plan.maxEntry, plan.currency)}를 넘었습니다 (추격).`);
     const plannedRisk = plan.entry && plan.qty ? (plan.entry - stop) * plan.qty : null;
     const actualRisk = (fill - stop) * qty;
     if (plannedRisk && actualRisk > plannedRisk * 1.0001) {
-      warnings.push(`체결 차이로 계획 위험이 ${Math.round(plannedRisk).toLocaleString()} → ${Math.round(actualRisk).toLocaleString()}로 커졌습니다.`);
+      warnings.push(`체결 차이로 계획 위험이 ${fmtMoney(plannedRisk, plan.currency)} → ${fmtMoney(actualRisk, plan.currency)}로 커졌습니다.`);
     }
     const fees = optNum(f, "fees") ?? (fill * qty * (s.costs[plan.market].commissionPct + s.costs[plan.market].slippagePct)) / 100;
     const now = new Date().toISOString();
