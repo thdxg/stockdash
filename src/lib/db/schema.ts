@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -299,6 +299,71 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
          auto_error text,
          manual jsonb,
          updated_at timestamptz NOT NULL DEFAULT now()
+       )`,
+    ],
+  },
+  {
+    version: 9,
+    statements: [
+      // Kiwoom sync (outside the book: broker plumbing). Rows created by the worker carry the mode
+      // they came from ('mock' | 'real'); hand-entered rows keep NULL.
+      `ALTER TABLE positions ADD COLUMN IF NOT EXISTS broker_mode text`,
+      `ALTER TABLE trades ADD COLUMN IF NOT EXISTS broker_mode text`,
+      // One row: what the worker last reported (mode, heartbeat, balances snapshot) and the
+      // pre-mock balance kept so "모의 데이터 정리" can restore it. Never holds keys or tokens.
+      `CREATE TABLE IF NOT EXISTS broker_state (
+         id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+         mode text,
+         account_masked text,
+         worker_host text,
+         interval_min integer,
+         order_execution_enabled boolean NOT NULL DEFAULT false,
+         heartbeat_at timestamptz,
+         last_run_at timestamptz,
+         last_ok_at timestamptz,
+         sync_requested_at timestamptz,
+         snapshot jsonb,
+         saved_balance jsonb,
+         updated_at timestamptz NOT NULL DEFAULT now()
+       )`,
+      // One row per sync run with its steps (token, deposit, balance, fills, apply) and errors.
+      `CREATE TABLE IF NOT EXISTS broker_runs (
+         id text PRIMARY KEY,
+         mode text NOT NULL,
+         kind text NOT NULL,
+         started_at timestamptz NOT NULL,
+         finished_at timestamptz,
+         ok boolean,
+         error text,
+         steps jsonb NOT NULL DEFAULT '[]'::jsonb,
+         summary jsonb NOT NULL DEFAULT '{}'::jsonb
+       )`,
+      `CREATE INDEX IF NOT EXISTS broker_runs_started_idx ON broker_runs (started_at DESC)`,
+      // Per broker order: cumulative filled quantity/value/fees already applied to positions and
+      // the journal, so a re-run only applies the difference (idempotent).
+      `CREATE TABLE IF NOT EXISTS broker_orders (
+         mode text NOT NULL,
+         trade_date text NOT NULL,
+         order_no text NOT NULL,
+         code text NOT NULL,
+         name text NOT NULL DEFAULT '',
+         side text NOT NULL CHECK (side IN ('buy', 'sell')),
+         order_qty double precision,
+         order_price double precision,
+         filled_qty double precision NOT NULL DEFAULT 0,
+         avg_price double precision,
+         applied_qty double precision NOT NULL DEFAULT 0,
+         applied_value double precision NOT NULL DEFAULT 0,
+         applied_fees double precision NOT NULL DEFAULT 0,
+         fee_basis text,
+         plan_id text,
+         created_position_id text,
+         position_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+         trade_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+         notes jsonb NOT NULL DEFAULT '[]'::jsonb,
+         raw jsonb,
+         updated_at timestamptz NOT NULL DEFAULT now(),
+         PRIMARY KEY (mode, trade_date, order_no)
        )`,
     ],
   },

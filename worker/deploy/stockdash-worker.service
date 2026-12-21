@@ -1,0 +1,30 @@
+# systemd unit for the StockDash Kiwoom sync worker.
+# Copy to /etc/systemd/system/stockdash-worker.service, adjust User/WorkingDirectory, then:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now stockdash-worker
+#   journalctl -u stockdash-worker -f
+[Unit]
+Description=StockDash Kiwoom sync worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=stockdash
+WorkingDirectory=/opt/stockdash
+# Keys live only here (chmod 600, owned by the service user). Never in the repository.
+EnvironmentFile=/etc/stockdash/worker.env
+ExecStart=/usr/bin/npm run -s worker
+Restart=always
+RestartSec=30
+# SIGTERM lets the worker finish the current request and revoke its token.
+KillSignal=SIGTERM
+TimeoutStopSec=60
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/stockdash
+
+[Install]
+WantedBy=multi-user.target

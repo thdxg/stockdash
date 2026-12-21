@@ -33,6 +33,11 @@ export type MarketCosts = {
 
 export type Currency = "KRW" | "USD";
 
+/** Kiwoom 모의투자 / 실전 (the sync worker's KIWOOM_MODE). */
+export type BrokerMode = "mock" | "real";
+export const BROKER_MODE_LABEL: Record<BrokerMode, string> = { mock: "모의투자", real: "실전" };
+export const isBrokerMode = (x: unknown): x is BrokerMode => x === "mock" || x === "real";
+
 // ---------------------------------------------------------------------------
 // Accounts
 //
@@ -379,6 +384,8 @@ export type Position = {
   exitPlan: ExitPlan;
   /** 보유 판단 카드 (outside the book); null = none. */
   holdCard: HoldCard | null;
+  /** Created or changed by the Kiwoom sync worker in this mode; null/undefined = entered by hand. */
+  brokerMode?: BrokerMode | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -452,6 +459,8 @@ export type Trade = {
   tags: string[];
   mistake: string;
   review: string;
+  /** Recorded by the Kiwoom sync worker in this mode; null/undefined = entered by hand. */
+  brokerMode?: BrokerMode | null;
   createdAt: string;
   updatedAt: string;
 };

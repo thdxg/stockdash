@@ -26,6 +26,7 @@ import {
   type StopChange,
   type Trade,
   type WatchItem,
+  isBrokerMode,
   mergeSettings,
   wasStopWidened,
 } from "./portfolio-types";
@@ -176,6 +177,7 @@ function toPosition(r: Row): Position {
     status: str(r.status) as "open" | "closed",
     exitPlan: normalizeExitPlan(json<unknown>(r.exit_plan, {})),
     holdCard: normalizeHoldCard(json<unknown>(r.hold_card, null)),
+    brokerMode: isBrokerMode(r.broker_mode) ? r.broker_mode : null,
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   };
@@ -184,7 +186,7 @@ function toPosition(r: Row): Position {
 const POSITION_COLS = [
   "id", "account_id", "plan_id", "symbol", "name", "market", "currency", "strategy", "entry_date", "entry_price", "initial_qty", "qty",
   "initial_stop", "planned_stop", "stop", "stop_history", "targets", "entry_fees", "entry_reason", "notes", "status",
-  "exit_plan", "hold_card", "created_at", "updated_at",
+  "exit_plan", "hold_card", "broker_mode", "created_at", "updated_at",
 ] as const;
 
 function positionValues(p: Position): unknown[] {
@@ -193,6 +195,7 @@ function positionValues(p: Position): unknown[] {
     p.initialStop, p.plannedStop, p.stop, JSON.stringify(p.stopHistory ?? []), JSON.stringify(p.targets ?? []),
     p.entryFees ?? 0, p.entryReason, p.notes, p.status,
     JSON.stringify(normalizeExitPlan(p.exitPlan)), p.holdCard ? JSON.stringify(normalizeHoldCard(p.holdCard)) : null,
+    p.brokerMode ?? null,
     p.createdAt || new Date().toISOString(),
     p.updatedAt || new Date().toISOString(),
   ];
@@ -248,7 +251,12 @@ export type CloseInput = {
  */
 export async function closePosition(id: string, c: CloseInput): Promise<Trade> {
   const db = await getDb();
-  return db.transaction(async (tx) => {
+  return db.transaction((tx) => closePositionTx(tx, id, c));
+}
+
+/** closePosition inside the caller's transaction (the broker sync applies fills and its progress together). */
+export async function closePositionTx(tx: Queryable, id: string, c: CloseInput & { tags?: string[]; brokerMode?: Trade["brokerMode"] }): Promise<Trade> {
+  {
     const p = await getPosition(id, tx);
     if (!p || p.status !== "open") throw new Error("열린 포지션이 아닙니다.");
     const qty = Math.min(c.qty, p.qty);
@@ -285,9 +293,10 @@ export async function closePosition(id: string, c: CloseInput): Promise<Trade> {
       exitReason: c.exitReason,
       exitType: c.exitType,
       ruleFlags: {},
-      tags: [],
+      tags: c.tags ?? [],
       mistake: "",
       review: "",
+      brokerMode: c.brokerMode ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -299,7 +308,7 @@ export async function closePosition(id: string, c: CloseInput): Promise<Trade> {
       remaining > 1e-9 ? "open" : "closed",
     ]);
     return trade;
-  });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -334,6 +343,7 @@ function toTrade(r: Row): Trade {
     tags: json<string[]>(r.tags, []),
     mistake: str(r.mistake),
     review: str(r.review),
+    brokerMode: isBrokerMode(r.broker_mode) ? r.broker_mode : null,
     createdAt: iso(r.created_at),
     updatedAt: iso(r.updated_at),
   };
@@ -342,7 +352,7 @@ function toTrade(r: Row): Trade {
 const TRADE_COLS = [
   "id", "account_id", "position_id", "plan_id", "symbol", "name", "market", "currency", "strategy", "entry_date", "entry_price",
   "exit_date", "exit_price", "qty", "fees", "initial_stop", "planned_rr", "realized_pnl", "realized_r", "stop_widened",
-  "entry_reason", "exit_reason", "exit_type", "rule_flags", "tags", "mistake", "review", "created_at", "updated_at",
+  "entry_reason", "exit_reason", "exit_type", "rule_flags", "tags", "mistake", "review", "broker_mode", "created_at", "updated_at",
 ] as const;
 
 function tradeValues(t: Trade): unknown[] {
@@ -350,7 +360,7 @@ function tradeValues(t: Trade): unknown[] {
     t.id, acct(t.accountId), t.positionId, t.planId, t.symbol, t.name, t.market, t.currency, t.strategy, t.entryDate, t.entryPrice,
     t.exitDate, t.exitPrice, t.qty, t.fees, t.initialStop, t.plannedRR, t.realizedPnl, t.realizedR, t.stopWidened,
     t.entryReason, t.exitReason, t.exitType, JSON.stringify(t.ruleFlags ?? {}), JSON.stringify(t.tags ?? []), t.mistake,
-    t.review, t.createdAt || new Date().toISOString(), t.updatedAt || new Date().toISOString(),
+    t.review, t.brokerMode ?? null, t.createdAt || new Date().toISOString(), t.updatedAt || new Date().toISOString(),
   ];
 }
 

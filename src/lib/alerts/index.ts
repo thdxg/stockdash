@@ -1,4 +1,4 @@
-// Server entry for the notification stage: every holding and concentration alert, from the DB and live data.
+// Server entry for the notification stage: every holding, concentration and Kiwoom sync alert, from the DB and live data.
 
 import { evaluateHoldings } from "../holdings";
 import { getSettings, listPositions, today } from "../portfolio-store";
@@ -8,6 +8,8 @@ import { type ConcentrationAlert, concentrationAlerts } from "./concentration-al
 import { type HoldingAlert, holdingAlerts } from "./holding-alerts";
 
 export { type HoldingAlert, type HoldingAlertKind, ALERT_KIND_KO, holdingAlerts } from "./holding-alerts";
+export { type BrokerAlert, type BrokerAlertKind, BROKER_ALERT_KO, brokerAlerts } from "./broker-alerts";
+export { loadBrokerAlerts } from "../broker/view";
 export { type ConcentrationAlert, type ConcentrationAlertKind, CONCENTRATION_ALERT_KO, concentrationAlerts } from "./concentration-alerts";
 
 export async function loadHoldingAlerts(): Promise<HoldingAlert[]> {
