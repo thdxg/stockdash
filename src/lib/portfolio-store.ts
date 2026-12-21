@@ -10,6 +10,8 @@ import { rMultiple, rewardRisk } from "./risk";
 import { type DcaPlan, type IrpProduct, blockedReason } from "./irp/rules";
 import { listDcaPlans, listIrpProducts, upsertDcaPlan, upsertIrpProduct } from "./irp/store";
 import { listLookThrough, saveManual, type ManualLookThrough } from "./exposure/lookthrough";
+import type { CashFlow } from "./gate/rules";
+import { type EquitySnapshot, insertCashFlow, listCashFlows, listEquitySnapshots, upsertEquitySnapshots } from "./gate/store";
 import {
   type AccountId,
   type Checklist,
@@ -435,10 +437,13 @@ export type Backup = {
   irpDcaPlans?: DcaPlan[];
   /** Added in schema v8: hand-entered ETF top 10 (the Naver data is refetched). */
   etfLookthrough?: { symbol: string; name: string; manual: ManualLookThrough }[];
+  /** Added in schema v11: deposits/withdrawals/transfers and daily net worth (전업 전환 게이트). */
+  cashFlows?: CashFlow[];
+  equitySnapshots?: EquitySnapshot[];
 };
 
 export async function exportAll(): Promise<Backup> {
-  const [settings, plans, positions, trades, watchlist, irpProducts, irpDcaPlans, lookthrough] = await Promise.all([
+  const [settings, plans, positions, trades, watchlist, irpProducts, irpDcaPlans, lookthrough, cashFlows, equitySnapshots] = await Promise.all([
     getSettings(),
     listPlans(),
     listPositions("all"),
@@ -447,6 +452,8 @@ export async function exportAll(): Promise<Backup> {
     listIrpProducts(),
     listDcaPlans(),
     listLookThrough(),
+    listCashFlows(),
+    listEquitySnapshots(),
   ]);
   return {
     app: "stockdash",
@@ -460,6 +467,8 @@ export async function exportAll(): Promise<Backup> {
     irpProducts,
     irpDcaPlans,
     etfLookthrough: lookthrough.flatMap((r) => (r.manual ? [{ symbol: r.symbol, name: r.name, manual: r.manual }] : [])),
+    cashFlows,
+    equitySnapshots,
   };
 }
 
@@ -473,7 +482,7 @@ export async function importAll(b: Backup): Promise<{ irpSkipped: string[] }> {
   const db = await getDb();
   const irpSkipped: string[] = [];
   await db.transaction(async (tx) => {
-    for (const t of ["plans", "positions", "trades", "watchlist", "settings", "irp_products", "irp_dca_plans", "etf_lookthrough"]) {
+    for (const t of ["plans", "positions", "trades", "watchlist", "settings", "irp_products", "irp_dca_plans", "etf_lookthrough", "cash_flows", "account_equity_snapshots"]) {
       await tx.query(`DELETE FROM ${t}`);
     }
     await saveSettings(b.settings, tx);
@@ -490,6 +499,8 @@ export async function importAll(b: Backup): Promise<{ irpSkipped: string[] }> {
     }
     for (const d of b.irpDcaPlans ?? []) await upsertDcaPlan(d, tx);
     for (const e of b.etfLookthrough ?? []) if (e?.symbol && e.manual) await saveManual(e.symbol, e.name ?? "", e.manual, tx);
+    for (const f of b.cashFlows ?? []) await insertCashFlow(f, tx);
+    await upsertEquitySnapshots(b.equitySnapshots ?? [], tx);
   });
   return { irpSkipped };
 }

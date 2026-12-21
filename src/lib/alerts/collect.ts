@@ -24,6 +24,7 @@ import type { BudgetLevel } from "../risk-budget/rules";
 import { loadUniverse } from "../stock-universe";
 import { latestCronRuns } from "../cron-log";
 import { loadBrokerAlerts } from "../broker/view";
+import { loadGateAlertInput } from "../gate/state";
 import { holdingAlerts } from "./holding-alerts";
 import { loadConcentrationAlerts } from "./index";
 import {
@@ -40,6 +41,7 @@ import {
   fromBrokerAlerts,
   fromConcentrationAlerts,
   fromHoldingAlerts,
+  gateAlerts,
   irpAlerts,
   maTypeAlerts,
   priceStoreAlerts,
@@ -88,6 +90,10 @@ export async function collectAlerts(now = new Date()): Promise<Collected> {
       ["prices", () => pricesSection(now)],
       ["decisions", () => decisionsSection(now)],
       ["cron", async () => cronAlerts(await latestCronRuns())],
+      ["gate", async () => {
+        const { prev, cur } = await loadGateAlertInput();
+        return gateAlerts(prev, cur);
+      }],
     );
   }
   const results = await Promise.all(

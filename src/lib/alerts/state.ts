@@ -124,3 +124,66 @@ export async function recentlyResolved(db: Queryable, hours = 24, now = new Date
   ]);
   return rows.map((r) => ({ key: String(r.key), title: String(r.title), severity: String(r.severity), resolvedAt: iso(r.resolved_at)! }));
 }
+
+// ---------------------------------------------------------------- feed reads and the /alerts page
+
+/** Records that the scheduled task read the feed (and how many alerts it marked sent). */
+export async function noteFeedRead(db: Queryable, now: Date, markedSent: number | null) {
+  await db.query(
+    `INSERT INTO alert_feed_state (id, last_read_at, last_mark_at, last_mark_count) VALUES (1, $1, $2, $3)
+     ON CONFLICT (id) DO UPDATE SET last_read_at = EXCLUDED.last_read_at,
+       last_mark_at = COALESCE(EXCLUDED.last_mark_at, alert_feed_state.last_mark_at),
+       last_mark_count = CASE WHEN EXCLUDED.last_mark_at IS NULL THEN alert_feed_state.last_mark_count ELSE EXCLUDED.last_mark_count END`,
+    [now.toISOString(), markedSent == null ? null : now.toISOString(), markedSent ?? 0],
+  );
+}
+
+export type FeedState = { lastReadAt: string | null; lastMarkAt: string | null; lastMarkCount: number; /** The database's clock, for "n분 전". */ now: string };
+
+export async function getFeedState(db: Queryable): Promise<FeedState> {
+  const r = (await db.query(`SELECT f.*, now() AS db_now FROM (SELECT 1) one LEFT JOIN alert_feed_state f ON f.id = 1`))[0];
+  return { lastReadAt: iso(r?.last_read_at), lastMarkAt: iso(r?.last_mark_at), lastMarkCount: Number(r?.last_mark_count ?? 0), now: iso(r?.db_now)! };
+}
+
+export type StoredAlert = AlertRow & {
+  kind: string;
+  category: string;
+  severity: "urgent" | "warning" | "info";
+  title: string;
+  details: string[];
+  symbol: string | null;
+  version: string | null;
+};
+
+function toStored(r: Record<string, unknown>): StoredAlert {
+  const p = (typeof r.payload === "string" ? JSON.parse(r.payload) : r.payload) as { details?: string[]; symbol?: string | null; version?: string } | null;
+  return {
+    ...toRow(r),
+    kind: String(r.kind),
+    category: String(r.category),
+    severity: String(r.severity) as StoredAlert["severity"],
+    title: String(r.title),
+    details: Array.isArray(p?.details) ? p.details.map(String) : [],
+    symbol: p?.symbol ?? null,
+    version: p?.version ?? null,
+  };
+}
+
+const SEVERITY_ORDER = `CASE severity WHEN 'urgent' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END`;
+
+/** Open alerts as of the last detection, most severe first. */
+export async function listOpenAlerts(db: Queryable): Promise<StoredAlert[]> {
+  const rows = await db.query(`SELECT * FROM alert_events WHERE resolved_at IS NULL ORDER BY ${SEVERITY_ORDER}, first_seen_at DESC`);
+  return rows.map(toStored);
+}
+
+/** Recent history: every row ordered by its latest event (detected, sent, acknowledged, resolved). */
+export async function listAlertHistory(db: Queryable, limit = 60): Promise<StoredAlert[]> {
+  const rows = await db.query(
+    `SELECT * FROM alert_events
+      ORDER BY GREATEST(first_seen_at, COALESCE(sent_at, first_seen_at), COALESCE(acked_at, first_seen_at), COALESCE(resolved_at, first_seen_at)) DESC
+      LIMIT $1`,
+    [limit],
+  );
+  return rows.map(toStored);
+}

@@ -1,7 +1,7 @@
 import { alertsAuthorized } from "@/lib/alerts-auth";
 import { collectAlerts } from "@/lib/alerts/collect";
 import { ALERTS_ASSUMPTIONS_VERSION, CATEGORY_KO, SEVERITY_KO, type Alert, sortAlerts, summaryText } from "@/lib/alerts/rules";
-import { type AlertRow, markAlerts, pendingAlerts, recentlyResolved, syncAlertState } from "@/lib/alerts/state";
+import { type AlertRow, markAlerts, noteFeedRead, pendingAlerts, recentlyResolved, syncAlertState } from "@/lib/alerts/state";
 import { dbStatus, getDb } from "@/lib/db/client";
 
 // Alerts for the owner's push notifications (a Claude scheduled task reads this and sends
@@ -71,6 +71,7 @@ export async function GET(request: Request) {
         // The response still lists what was pending before marking, so the caller can send it.
       }
       resolved = await recentlyResolved(db, 24, now);
+      await noteFeedRead(db, now, marked?.what === "sent" ? marked.keys.length : null);
     } catch (e) {
       stateNote = `알림 상태 저장 실패: ${e instanceof Error ? e.message : String(e)} (중복 방지 없이 전부 보냄)`;
     }

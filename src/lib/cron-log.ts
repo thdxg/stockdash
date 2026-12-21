@@ -3,12 +3,13 @@
 
 import { dbStatus, getDb } from "./db/client";
 
-export type CronJob = "prices" | "record-decisions" | "universe";
+export type CronJob = "prices" | "record-decisions" | "universe" | "gate";
 
 export const CRON_JOB_KO: Record<CronJob, string> = {
   prices: "가격 수집",
   "record-decisions": "판정 기록",
   universe: "유니버스 갱신",
+  gate: "게이트 기록",
 };
 
 /** Runs the handler body and records its outcome (HTTP status < 400 = ok). */

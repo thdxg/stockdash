@@ -23,6 +23,8 @@ import type { MaPositionCode } from "../ma-position";
 import { ACCOUNT_LABEL, type AccountId } from "../portfolio-types";
 import { STAGE_SHORT, levelDef, RISK_BUDGET_ASSUMPTIONS_VERSION, type BudgetLevel } from "../risk-budget/rules";
 import { CRON_JOB_KO, type CronJob } from "../cron-log";
+import { CONDITION_KO, type ConditionId, type GateRecord, progressBand } from "../gate/rules";
+import { GATE_ASSUMPTIONS_VERSION } from "../gate/settings";
 
 export const ALERTS_ASSUMPTIONS_VERSION = "알림 가정값 v1";
 
@@ -49,8 +51,9 @@ export type AlertSeverity = "urgent" | "warning" | "info";
 export const SEVERITY_KO: Record<AlertSeverity, string> = { urgent: "긴급", warning: "주의", info: "참고" };
 const RANK: Record<AlertSeverity, number> = { urgent: 0, warning: 1, info: 2 };
 
-export type AlertCategory = "position" | "portfolio" | "market" | "watch" | "ops";
+export type AlertCategory = "position" | "portfolio" | "market" | "watch" | "ops" | "gate";
 export const CATEGORY_KO: Record<AlertCategory, string> = {
+  gate: "게이트",
   position: "보유 종목",
   portfolio: "포트폴리오",
   market: "시장",
@@ -59,7 +62,7 @@ export const CATEGORY_KO: Record<AlertCategory, string> = {
 };
 
 /** Which loader produced the alert: an alert is resolved only when its own section ran. */
-export type AlertSection = "holdings" | "concentration" | "broker" | "watch" | "budget" | "irp" | "events" | "maType" | "prices" | "decisions" | "env" | "cron";
+export type AlertSection = "holdings" | "concentration" | "broker" | "watch" | "budget" | "irp" | "events" | "maType" | "prices" | "decisions" | "env" | "cron" | "gate";
 
 export type Alert = {
   /** Stable while the condition lasts (no date unless the event is a one-day transition). */
@@ -531,7 +534,71 @@ export const SECTION_KO: Record<AlertSection, string> = {
   decisions: "판정 기록",
   env: "환경변수",
   cron: "크론",
+  gate: "전업 전환 게이트",
 };
+
+
+// ---------------------------------------------------------------- 전업 전환 게이트
+
+/**
+ * Gate changes against the last recorded state before today (gate_snapshots): a system
+ * condition turning 충족 ↔ 미충족, the total profit target crossing 25/50/75/100 %, and the
+ * next capital stage becoming reviewable. One-day transitions: the keys carry today's date.
+ * Percentages only, never the amounts.
+ */
+export function gateAlerts(prev: GateRecord | null, cur: GateRecord): Alert[] {
+  if (!prev) return [];
+  const out: Alert[] = [];
+  const base = { category: "gate" as const, section: "gate" as const, version: GATE_ASSUMPTIONS_VERSION };
+  const ko = (m: boolean | null) => (m === true ? "충족" : m === false ? "미충족" : "판단 불가");
+  for (const id of Object.keys(cur.conditions) as ConditionId[]) {
+    const a = prev.conditions[id] ?? null;
+    const b = cur.conditions[id] ?? null;
+    if (a === b || b == null) continue;
+    out.push({
+      ...base,
+      key: `gateCondition:${id}:${cur.date}`,
+      kind: "gateCondition",
+      severity: b ? "info" : "warning",
+      state: ko(b),
+      title: `게이트 조건 ${CONDITION_KO[id]}: ${ko(a)} → ${ko(b)}`,
+      details: [`시스템 조건 ${Object.values(cur.conditions).filter((x) => x === true).length}/4 충족 (${prev.date} 기록 대비)`, "/gate에서 조건별 현재값을 확인하세요."],
+    });
+  }
+  const pb = progressBand(prev.progressPct);
+  const cb = progressBand(cur.progressPct);
+  if (cb > pb && cur.progressPct != null)
+    out.push({
+      ...base,
+      key: `gateProgress:${cb}:${cur.date}`,
+      kind: "gateProgress",
+      severity: cb >= 100 ? "warning" : "info",
+      state: String(cb),
+      title: cb >= 100 ? `전체 수익 목표 도달 (진행률 ${cur.progressPct.toFixed(1)}%)` : `전체 수익 목표 진행률 ${cb}% 구간 도달 (${cur.progressPct.toFixed(1)}%)`,
+      details: ["수익 = 현재 순자산 − 시작 순자산 − 순유입 (입금은 수익 아님)", "계좌별 기여는 /gate에서 확인하세요."],
+    });
+  if (cur.nextStageReady && !prev.nextStageReady)
+    out.push({
+      ...base,
+      key: `gateNextStage:${cur.stageIndex + 1}:${cur.date}`,
+      kind: "gateNextStage",
+      severity: "info",
+      state: "ready",
+      title: "시스템 계좌: 다음 자본 단계 증액 검토 가능",
+      details: ["표시만 합니다: 단계는 자동으로 바뀌지 않습니다.", "/gate 자본 단계 표에서 조건을 확인하세요."],
+    });
+  if (cur.allMet !== prev.allMet)
+    out.push({
+      ...base,
+      key: `gateAllMet:${cur.date}`,
+      kind: "gateAllMet",
+      severity: cur.allMet ? "info" : "warning",
+      state: cur.allMet ? "met" : "unmet",
+      title: cur.allMet ? "시스템 계좌 게이트 조건 4개 모두 충족" : "시스템 계좌 게이트 조건 일부 미충족으로 전환",
+      details: ["/gate에서 조건별 추세(최근 vs 전체)를 확인하세요."],
+    });
+  return out;
+}
 
 // ---------------------------------------------------------------- push text
 

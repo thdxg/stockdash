@@ -1,5 +1,7 @@
 import {
   Activity,
+  Bell,
+  Flag,
   BookOpenText,
   Briefcase,
   ClipboardList,
@@ -50,6 +52,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/plans", label: "매매계획", title: "매매계획", icon: ClipboardList, key: "l" },
       { href: "/journal", label: "매매일지", title: "매매일지", icon: BookOpenText, key: "j" },
       { href: "/broker", label: "키움 연동", title: "키움 연동", icon: PlugZap, key: "k" },
+      { href: "/gate", label: "게이트", title: "전업 전환 게이트", icon: Flag, key: "g" },
+      { href: "/alerts", label: "알림", title: "알림", icon: Bell, key: "a" },
       { href: "/validation", label: "사후 검증", title: "판정 사후 성과", icon: FlaskConical, key: "v" },
       { href: "/settings", label: "설정", title: "설정", icon: Settings, key: "," },
     ],

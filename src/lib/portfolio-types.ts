@@ -4,6 +4,7 @@
 import type { ExitPlan } from "./exits/rules";
 import type { HoldCard } from "./hold/rules";
 import { DEFAULT_PORTFOLIO_SETTINGS, mergePortfolioSettings, type PortfolioSettings } from "./exposure/settings";
+import { DEFAULT_GATE_SETTINGS, mergeGateSettings, type GateSettings } from "./gate/settings";
 
 export type Market = "kr" | "us";
 
@@ -143,6 +144,8 @@ export type Settings = {
   irp: IrpSettings;
   /** Concentration limits and exceptions (outside the book, PORTFOLIO_ASSUMPTIONS_VERSION). */
   portfolio: PortfolioSettings;
+  /** 전업 전환 게이트: pilot start, profit target, system-account bar, capital stages (GATE_ASSUMPTIONS_VERSION). */
+  gate: GateSettings;
 };
 
 const BOOK_RULES: AccountRules = { riskPerTradePct: 1, maxOpenRiskPct: 6, maxPositionWeightPct: 20, maxStopDistancePct: 15 };
@@ -172,6 +175,7 @@ export const DEFAULT_SETTINGS: Settings = {
     dcaSpeed: { active: 1, reduce: 0.7, hold: 0.4 },
   },
   portfolio: DEFAULT_PORTFOLIO_SETTINGS,
+  gate: DEFAULT_GATE_SETTINGS,
 };
 
 /** Balance of one account in a market's currency. */
@@ -265,6 +269,7 @@ export function mergeSettings(raw: unknown): Settings {
       dcaSpeed: stage(ri.dcaSpeed, d.irp.dcaSpeed),
     },
     portfolio: mergePortfolioSettings(r.portfolio),
+    gate: mergeGateSettings(r.gate),
   };
 }
 

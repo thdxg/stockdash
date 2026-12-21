@@ -274,6 +274,7 @@ Stage 8. A Claude scheduled task reads this endpoint and sends its `text` as a C
 | 판정 기록 | 저장소에 있는 최근 확정 거래일이 `decision_snapshots`에 없음 (장 마감 + 210분 후; 휴장일은 새 봉이 없어 알리지 않음) | 주의 |
 | 환경변수 | `DATABASE_URL`, `CRON_SECRET`, `APP_PASSWORD` 없음 (또는 `APP_PASSWORD`만 있고 `AUTH_SECRET` 없음) / `DART_API_KEY` 없음 | 긴급 / 주의 |
 | 크론 | 작업·시장별 마지막 실행 실패 (`cron_runs`, schema v10: every authorized cron call is logged) | 주의 |
+| 게이트 | 시스템 조건 충족↔미충족 전환, 목표 진행률 25/50/75/100% 구간, 다음 자본 단계 검토 가능 (see 전업 전환 게이트) | 미충족 전환·목표 도달 주의, 나머지 참고 |
 
 Watched stocks outside the universe have no recorded decisions and are listed in `notes` instead. Holidays are not modeled: when every symbol misses the same session, the price-delay alert says "휴장일이면 무시".
 
@@ -291,6 +292,40 @@ Response: `send` (anything pending), `text` (Korean, at most 5 lines, 긴급 →
 Suggested scheduled-task flow: call with `&mark=sent`; if `send` is true, push `text` as is. (Or call without `mark`, push, then confirm with `&mark=sent&keys=…` from `pending`.)
 
 Checks: `npx tsx scripts/check-alerts.ts`.
+
+## 전업 전환 게이트 (`/gate`, outside the book)
+
+Stage 9. A one-page scorecard for the decision to trade full time. Every threshold is a 가정값 tagged `GATE_ASSUMPTIONS_VERSION` (`게이트 가정값 v1`, `src/lib/gate/settings.ts`) and editable on the page. Nothing changes automatically: "증액 검토 가능" and "전업 전환 검토 가능" are labels only. Chart decisions are not read or changed here. Checks: `npx tsx scripts/check-gate.ts` (includes example data with a 10억 IRP deposit on PGlite).
+
+**Net worth and cash flows** (schema v11)
+- `account_equity_snapshots`: net worth per account and day, in KRW, written by `/api/cron/gate` (16:45 KST weekdays) or the 오늘 기록 button. IRP = priced products + cash when products are registered, else the settings balance; 일반-장기 = settings balance; 일반-시스템 = settings balance (updated by the Kiwoom sync). USD × the settings rate.
+- `cash_flows`: 입금, 출금, 계좌 간 이체 (date, account, KRW amount, memo). External money is not profit: a 10억 퇴직금 IRP 입금 raises net worth by 10억 and profit by 0.
+- Settings: pilot start date and start net worth per account (the value before any flow dated on the start day).
+
+**Profit target** (owner goal: 3억 over all accounts)
+- Profit = current net worth − start net worth − net inflow (입금 − 출금, flows from the start date to today). Per account, a transfer is − for the sender and + for the receiver; it cancels in the total.
+- Progress = profit ÷ target, with the 25/50/75/100 % bands.
+- Period return: Modified Dietz, R = (E₁ − E₀ − F) ÷ (E₀ + Σ wᵢFᵢ), wᵢ = remaining share of the period. Per account and for the total (external flows only). The formula is shown on the page.
+- Contribution per account (IRP / 일반-장기 / 일반-시스템) is shown separately, so 셀트리온 or the market moving the long-term account is not mistaken for system skill.
+
+**System account conditions** (일반-시스템, real trades only: Kiwoom 모의투자 rows excluded; a partial close is one row, as in the journal)
+
+| Condition | Default (가정값) | How |
+| --- | --- | --- |
+| 실전 거래 수 | ≥ 30 | closed rows |
+| 비용 차감 후 기대값 | > 0원/거래 | mean net P/L per trade (= p·G − (1−p)·L); bootstrap range (2,000 resamples, fixed seed, 95 %) and a normal-approximation interval are shown; "0을 포함" says skill and luck cannot be told apart |
+| 최대낙폭 | ≤ 15 % | time-weighted index of the account's daily net worth with flows taken out (rₜ = (Eₜ − Fₜ) ÷ Eₜ₋₁), so a withdrawal is not a loss and a deposit does not hide one; with fewer than two snapshots, the start equity + realized P/L curve (labelled) |
+| 규칙 준수율 | ≥ 90 % | a trade complies when it has a plan, an initial stop, no stop lowered without a written reason, and a finished review (mistake category + the four process flags); Kiwoom real-account "계획 없는 매수 / 앱에 없는 보유" count as extra violations |
+
+Each row shows the current value, met / not met / 판단 불가, and the last 10 trades vs all (▲▼).
+
+**Capital stages**: a table such as 1억:30 → 3억:60 → 6억:100 → 10억:150 (capital : minimum real trades, editable). The owner sets the current stage. When the next stage's trade count and the other three conditions are met, the row reads "증액 검토 가능".
+
+**History and alerts**: `gate_snapshots` stores each day's conditions, progress and stage. The alerts feed compares today's live state with the last record before today: a condition turning 충족 ↔ 미충족, a progress band crossed (25/50/75/100 %), the next stage becoming reviewable, all four conditions met or lost. Percentages only, never amounts.
+
+## Alerts page (`/alerts`)
+
+Login-protected (운용 menu). Shows the open alerts as of the last detection (most severe first), the recent history of each alert (감지 · 전송 · 확인 · 해소), a 확인 button per alert and 모두 확인 (server actions, the same as `?mark=ack`), 지금 점검 (runs every check and stores the result without marking anything sent), and when the scheduled task last read `/api/alerts` and last marked alerts sent (`alert_feed_state`, schema v11). A feed not read for over 26 hours is highlighted.
 
 ## Develop
 

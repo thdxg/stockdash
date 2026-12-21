@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -403,6 +403,52 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
          message text
        )`,
       `CREATE INDEX IF NOT EXISTS cron_runs_job_idx ON cron_runs (job, market, started_at DESC)`,
+    ],
+  },
+  {
+    version: 11,
+    statements: [
+      // 전업 전환 게이트 (outside the book). Daily net worth per account in KRW, recorded after the
+      // close by /api/cron/gate (or by hand on /gate). One row per (date, account); re-running overwrites.
+      `CREATE TABLE IF NOT EXISTS account_equity_snapshots (
+         d text NOT NULL,
+         account_id text NOT NULL,
+         equity_krw double precision NOT NULL,
+         source text NOT NULL DEFAULT '',
+         created_at timestamptz NOT NULL DEFAULT now(),
+         PRIMARY KEY (d, account_id)
+       )`,
+      // Deposits, withdrawals and transfers per account (KRW). External money is not profit.
+      // A transfer moves amount_krw from account_id to to_account_id (net zero over all accounts).
+      `CREATE TABLE IF NOT EXISTS cash_flows (
+         id text PRIMARY KEY,
+         d text NOT NULL,
+         account_id text NOT NULL,
+         kind text NOT NULL CHECK (kind IN ('deposit', 'withdrawal', 'transfer')),
+         amount_krw double precision NOT NULL CHECK (amount_krw > 0),
+         to_account_id text,
+         memo text NOT NULL DEFAULT '',
+         created_at timestamptz NOT NULL DEFAULT now()
+       )`,
+      `CREATE INDEX IF NOT EXISTS cash_flows_d_idx ON cash_flows (d)`,
+      // Daily gate state (conditions met or not, progress, stage) for the history and the alerts.
+      `CREATE TABLE IF NOT EXISTS gate_snapshots (
+         d text PRIMARY KEY,
+         all_met boolean NOT NULL,
+         progress_pct double precision,
+         stage_index integer NOT NULL,
+         next_stage_ready boolean NOT NULL,
+         data jsonb NOT NULL,
+         assumptions_version text NOT NULL,
+         created_at timestamptz NOT NULL DEFAULT now()
+       )`,
+      // When the alerts feed (the scheduled task) last read /api/alerts and last marked alerts sent.
+      `CREATE TABLE IF NOT EXISTS alert_feed_state (
+         id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+         last_read_at timestamptz,
+         last_mark_at timestamptz,
+         last_mark_count integer NOT NULL DEFAULT 0
+       )`,
     ],
   },
 ];
