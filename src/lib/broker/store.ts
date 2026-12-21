@@ -8,7 +8,7 @@
 // already applied. A sync applies only the difference, inside one transaction
 // together with the position/journal change, so a crash never applies a fill twice.
 
-import { getDb, type Queryable, type Row } from "../db/client";
+import { getDb, jsonbValue, type Queryable, type Row } from "../db/client";
 import { DEFAULT_EXIT_PLAN } from "../exits/rules";
 import {
   closePositionTx,
@@ -162,7 +162,7 @@ export async function startRun(mode: BrokerMode, kind: BrokerRun["kind"]): Promi
 export async function finishRun(id: string, r: { ok: boolean; error?: string | null; steps: RunStep[]; summary: Record<string, unknown>; kind: BrokerRun["kind"] }) {
   const db = await getDb();
   await db.query(
-    `UPDATE broker_runs SET finished_at = now(), ok = $2, error = $3, steps = $4::jsonb, summary = $5::jsonb WHERE id = $1`,
+    `UPDATE broker_runs SET finished_at = now(), ok = $2, error = $3, steps = $4::text::jsonb, summary = $5::text::jsonb WHERE id = $1`,
     [id, r.ok, r.error ?? null, JSON.stringify(r.steps), JSON.stringify(r.summary)],
   );
   if (r.kind === "check") return;
@@ -202,7 +202,7 @@ export async function saveSnapshot(s: BrokerSnapshot): Promise<{ balanceApplied:
   return db.transaction(async (tx) => {
     await ensureState(tx);
     const state = await getBrokerState(tx);
-    await tx.query(`UPDATE broker_state SET snapshot = $1::jsonb, mode = $2, updated_at = now() WHERE id = 1`, [JSON.stringify(s), s.mode]);
+    await tx.query(`UPDATE broker_state SET snapshot = $1::text::jsonb, mode = $2, updated_at = now() WHERE id = 1`, [JSON.stringify(s), s.mode]);
     const kr = s.kr;
     const cash = kr ? (kr.cash.d2 ?? kr.cash.deposit) : null;
     const equity = kr ? (kr.equity ?? (cash != null && kr.totalEval != null ? cash + kr.totalEval : null)) : null;
@@ -211,7 +211,7 @@ export async function saveSnapshot(s: BrokerSnapshot): Promise<{ balanceApplied:
     const settings = mergeSettings(json(rows[0]?.data, {}));
     const cur = settings.accounts["general-system"].balances.KRW;
     if (s.mode === "mock" && !state.savedBalance)
-      await tx.query(`UPDATE broker_state SET saved_balance = $1::jsonb WHERE id = 1`, [JSON.stringify(cur)]);
+      await tx.query(`UPDATE broker_state SET saved_balance = $1::text::jsonb WHERE id = 1`, [JSON.stringify(cur)]);
     settings.accounts["general-system"].balances.KRW = { equity, cash };
     await saveSettings(settings, tx);
     return { balanceApplied: true, equity, cash };
@@ -324,7 +324,7 @@ async function saveOrder(q: Queryable, o: BrokerOrderRow, raw: unknown) {
   await q.query(
     `INSERT INTO broker_orders (mode, trade_date, order_no, code, name, side, order_qty, order_price, filled_qty, avg_price,
        applied_qty, applied_value, applied_fees, fee_basis, plan_id, created_position_id, position_ids, trade_ids, notes, raw, updated_at)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::jsonb,$18::jsonb,$19::jsonb,$20::jsonb, now())
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::text::jsonb,$18::text::jsonb,$19::text::jsonb,$20::text::jsonb, now())
      ON CONFLICT (mode, trade_date, order_no) DO UPDATE SET name = EXCLUDED.name, order_qty = EXCLUDED.order_qty,
        order_price = EXCLUDED.order_price, filled_qty = EXCLUDED.filled_qty, avg_price = EXCLUDED.avg_price,
        applied_qty = EXCLUDED.applied_qty, applied_value = EXCLUDED.applied_value, applied_fees = EXCLUDED.applied_fees,
@@ -591,7 +591,7 @@ export async function cleanupMock(): Promise<{ positions: number; trades: number
       balanceRestored = true;
     }
     await tx.query(
-      `UPDATE broker_state SET saved_balance = NULL, snapshot = CASE WHEN snapshot->>'mode' = 'mock' THEN NULL ELSE snapshot END, updated_at = now() WHERE id = 1`,
+      `UPDATE broker_state SET saved_balance = NULL, snapshot = CASE WHEN ${jsonbValue("snapshot")}->>'mode' = 'mock' THEN NULL ELSE snapshot END, updated_at = now() WHERE id = 1`,
     );
     return { ...before, plans, balanceRestored };
   });
