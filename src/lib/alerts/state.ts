@@ -81,7 +81,7 @@ export async function syncAlertState(db: Queryable & { transaction<T>(fn: (tx: Q
   const keys = [...new Set(alerts.map((a) => a.key))];
   return db.transaction(async (tx) => {
     const existing = (
-      await tx.query(`SELECT * FROM alert_events WHERE resolved_at IS NULL OR key IN (SELECT jsonb_array_elements_text($1::jsonb))`, [JSON.stringify(keys)])
+      await tx.query(`SELECT * FROM alert_events WHERE resolved_at IS NULL OR key IN (SELECT jsonb_array_elements_text($1::text::jsonb))`, [JSON.stringify(keys)])
     ).map(toRow);
     const { rows, resolve } = reconcileAlertState(existing, alerts, okSections, now.toISOString());
     const byKey = new Map(alerts.map((a) => [a.key, a]));
@@ -89,7 +89,7 @@ export async function syncAlertState(db: Queryable & { transaction<T>(fn: (tx: Q
       const a = byKey.get(r.key)!;
       await tx.query(
         `INSERT INTO alert_events (key, kind, category, section, severity, state, title, payload, first_seen_at, last_seen_at, sent_at, acked_at, resolved_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, NULL)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::text::jsonb, $9, $10, $11, $12, NULL)
          ON CONFLICT (key) DO UPDATE SET
            kind = EXCLUDED.kind, category = EXCLUDED.category, section = EXCLUDED.section, severity = EXCLUDED.severity,
            state = EXCLUDED.state, title = EXCLUDED.title, payload = EXCLUDED.payload,
@@ -99,7 +99,7 @@ export async function syncAlertState(db: Queryable & { transaction<T>(fn: (tx: Q
       );
     }
     if (resolve.length)
-      await tx.query(`UPDATE alert_events SET resolved_at = $2 WHERE key IN (SELECT jsonb_array_elements_text($1::jsonb)) AND resolved_at IS NULL`, [JSON.stringify(resolve), now.toISOString()]);
+      await tx.query(`UPDATE alert_events SET resolved_at = $2 WHERE key IN (SELECT jsonb_array_elements_text($1::text::jsonb)) AND resolved_at IS NULL`, [JSON.stringify(resolve), now.toISOString()]);
     // Housekeeping: resolved rows older than 90 days carry no de-duplication value.
     await tx.query(`DELETE FROM alert_events WHERE resolved_at < $1`, [new Date(now.getTime() - 90 * 86_400_000).toISOString()]);
     return new Map(rows.map((r) => [r.key, r]));
@@ -111,7 +111,7 @@ export async function markAlerts(db: Queryable, keys: string[], what: "sent" | "
   if (!keys.length) return [];
   const col = what === "sent" ? "sent_at" : "acked_at";
   const rows = await db.query<{ key: string }>(
-    `UPDATE alert_events SET ${col} = $2 WHERE key IN (SELECT jsonb_array_elements_text($1::jsonb)) AND resolved_at IS NULL RETURNING key`,
+    `UPDATE alert_events SET ${col} = $2 WHERE key IN (SELECT jsonb_array_elements_text($1::text::jsonb)) AND resolved_at IS NULL RETURNING key`,
     [JSON.stringify(keys), now.toISOString()],
   );
   return rows.map((r) => String(r.key));
