@@ -69,7 +69,10 @@ type DartList = {
 export async function dartList(corpCode: string, bgn: string, end: string, maxPages: number): Promise<DartItem[]> {
   "use cache";
   cacheLife("days");
-  cacheTag("events", `dart:${corpCode}`);
+  // No per-stock tag: inner cache tags are carried up to the snapshot entry around
+  // this call, and one per KR stock (~360) made the remote cache refuse it (413).
+  // Nothing invalidates per-stock tags; "events" is enough.
+  cacheTag("events");
   const key = process.env.DART_API_KEY;
   if (!key) throw new Error("DART_API_KEY 미설정");
   const out: DartItem[] = [];
@@ -124,7 +127,7 @@ type NaverBasic = { tradeStopType?: { name?: string }; tradableStatus?: string }
 export async function naverHalted(code: string, dateKey: string): Promise<boolean> {
   "use cache";
   cacheLife("days");
-  cacheTag("events", `halt:${code}:${dateKey}`);
+  cacheTag("events"); // no per-stock tag (see dartList)
   const j = await naverJson<NaverBasic>(`${NAVER}/stock/${code}/basic`);
   const stop = j.tradeStopType?.name;
   if (!stop && !j.tradableStatus) throw new Error("naver basic: 거래 상태 없음");
