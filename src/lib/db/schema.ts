@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -474,6 +474,21 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
          id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
          fetched_at timestamptz NOT NULL,
          count integer NOT NULL
+       )`,
+    ],
+  },
+  {
+    version: 14,
+    statements: [
+      // Precomputed market snapshot (public market analysis, not personal data): the cron
+      // after each close and background rebuilds write it, pages only read it. `data` is the
+      // gzipped JSON in base64. `building_since` makes a rebuild single-flight across instances.
+      `CREATE TABLE IF NOT EXISTS market_snapshots (
+         market_id text PRIMARY KEY,
+         generated_at timestamptz,
+         data text,
+         building_since timestamptz,
+         updated_at timestamptz NOT NULL DEFAULT now()
        )`,
     ],
   },

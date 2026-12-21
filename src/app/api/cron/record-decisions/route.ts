@@ -4,7 +4,7 @@ import { dbStatus } from "@/lib/db/client";
 import { recordDecisions, type RecordResult } from "@/lib/decision-log";
 import { computeMacro, type MacroContext } from "@/lib/macro";
 import { recordRiskBudget, type BudgetRecordResult } from "@/lib/risk-budget/log";
-import { computeSnapshot } from "@/lib/snapshot";
+import { buildAndStore, computeSnapshot } from "@/lib/snapshot";
 import { MARKET_IDS, isMarketId } from "@/lib/markets";
 import type { MarketId } from "@/lib/universe";
 
@@ -16,7 +16,7 @@ import type { MarketId } from "@/lib/universe";
 //   GET /api/cron/record-decisions                  both markets
 //   …&force=1   re-record the last confirmed date even if it is older than today
 //
-// The same run also records the day's risk budget per index (risk_budget_snapshots,
+// The same run stores the snapshot pages read, and records the day's risk budget per index (risk_budget_snapshots,
 // outside the book) from the same snapshot and a fresh macro context.
 
 export const maxDuration = 60;
@@ -42,6 +42,8 @@ export async function GET(request: Request) {
     for (const id of markets) {
       try {
         const snap = await computeSnapshot(id);
+        // Pages read this stored copy instead of recomputing (see getSnapshot).
+        await buildAndStore(id, snap).catch((e) => console.error(`[record-decisions] ${id} snapshot store failed:`, e));
         results.push(await recordDecisions(id, { force, snap }));
         try {
           macro ??= await computeMacro();

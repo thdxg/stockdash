@@ -13,7 +13,11 @@ import {
 } from "./chart-facts";
 import { cache } from "react";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { after } from "next/server";
 import { cacheLife, cacheTag } from "next/cache";
+import { dbStatus } from "./db/client";
+import { claimBuild, loadStoredMeta, loadStoredPacked, releaseBuild, saveStoredPacked } from "./snapshot-store";
+import { closeInstant, lastClosedSession, sessionStatus } from "./calendar";
 import {
   ASSUMPTIONS_VERSION,
   analyzeSector,
@@ -80,24 +84,113 @@ function indexStates(cfg: MarketConfig, results: Map<string, History>): IndexSta
 }
 
 /**
- * Pulls two years of daily history for the whole universe (SMA200 slope and
- * 252-day RS need more than one year) and runs the analysis. Cached for an
- * hour (Next.js `hours` profile); the Refresh button forces a rerun.
+ * The market snapshot pages read. Built ahead of time and stored in the database
+ * (market_snapshots, see snapshot-store.ts): the record-decisions cron saves one
+ * after each close, the Refresh button rebuilds it, and a page that finds it stale
+ * still serves it and rebuilds it in the background (`after`, single-flight across
+ * instances). So a page waits for a small DB read, never for the 10–20 s analysis.
+ * The analysis itself (`computeSnapshot`) is the same whoever runs it and whenever.
  *
- * `remote`: plain `use cache` is per-instance memory, which on Vercel is mostly
- * cold, so most page loads recomputed the whole snapshot (12–19 s). The remote
- * entry is shared by every instance and deploy, but holds at most 2 MB, and the
- * full-universe snapshot is 2.4 MB (KR) / 3.3 MB (US) as JSON, so the store
- * refused it (413) and nothing was cached. It is stored gzipped (~0.6 / 0.9 MB
- * in base64) and unpacked per request (tens of ms); `cache` dedupes per render.
+ * Each instance keeps the parsed snapshot in memory keyed by its generation time,
+ * so a warm instance only reads the row's timestamp. Without a database (or when
+ * it fails) it falls back to computing through the remote cache below.
  */
-export const getSnapshot = cache(async (marketId: MarketId): Promise<Snapshot> => unpackSnapshot(await getPackedSnapshot(marketId)));
+export const getSnapshot = cache(async (marketId: MarketId): Promise<Snapshot> => {
+  if (dbStatus().ok) {
+    try {
+      const snap = await readStoredSnapshot(marketId);
+      if (snap) return snap;
+    } catch (e) {
+      console.error(`[snapshot] ${marketId} stored read failed, computing instead:`, e);
+    }
+  }
+  return unpackSnapshot(await getPackedSnapshot(marketId));
+});
 
+/**
+ * Fallback when there is no stored snapshot. `remote`: plain `use cache` is
+ * per-instance memory, mostly cold on Vercel; the remote entry is shared but holds
+ * at most 2 MB, so it is stored gzipped (~0.6 / 0.9 MB in base64).
+ */
 async function getPackedSnapshot(marketId: MarketId): Promise<string> {
   "use cache: remote";
   cacheLife("hours");
   cacheTag("market", `market:${marketId}`);
   return packSnapshot(await computeSnapshot(marketId));
+}
+
+type GlobalWithSnapshots = typeof globalThis & { __stockdashSnapshots?: Map<MarketId, { generatedAt: number; snap: Snapshot }> };
+const memo = ((globalThis as GlobalWithSnapshots).__stockdashSnapshots ??= new Map());
+
+/** Stored snapshot (memory when current), scheduling a rebuild when stale; null when none is stored. */
+async function readStoredSnapshot(marketId: MarketId): Promise<Snapshot | null> {
+  const meta = await loadStoredMeta(marketId);
+  if (!meta) {
+    // Nothing stored yet (first run): build and store it now if no one else is.
+    return (await claimBuild(marketId)) ? await buildAndStore(marketId) : null;
+  }
+  let snap = memo.get(marketId)?.generatedAt === meta.generatedAt ? memo.get(marketId)!.snap : null;
+  if (!snap) {
+    const row = await loadStoredPacked(marketId);
+    if (!row) return null;
+    snap = unpackSnapshot(row.packed);
+    memo.set(marketId, { generatedAt: row.generatedAt, snap });
+  }
+  if (isStale(marketId, meta.generatedAt) && !(meta.buildingSince && Date.now() - meta.buildingSince < 180_000)) {
+    scheduleRebuild(marketId);
+  }
+  return snap;
+}
+
+/**
+ * When a stored snapshot needs rebuilding (these are refresh timings, not analysis
+ * thresholds). During the session live quotes move, so every 15 minutes. After the
+ * close, until the closing bars are stored (prices cron, ~70 min), also every 15
+ * minutes; after that it is current until the next session, with a 6-hour cap for
+ * events and disclosures.
+ */
+export function isStale(marketId: MarketId, generatedAt: number, now = Date.now()): boolean {
+  const age = now - generatedAt;
+  if (age > 6 * 3_600_000) return true;
+  const at = new Date(now);
+  if (sessionStatus(marketId, at).state === "open") return age > 15 * 60_000;
+  const close = closeInstant(marketId, lastClosedSession(marketId, at))?.getTime();
+  if (close == null) return false;
+  const settled = close + 70 * 60_000;
+  if (now < settled) return age > 15 * 60_000;
+  return generatedAt < settled;
+}
+
+function scheduleRebuild(marketId: MarketId) {
+  try {
+    after(async () => {
+      if (!(await claimBuild(marketId))) return;
+      await buildAndStore(marketId).catch((e) => console.error(`[snapshot] ${marketId} background rebuild failed:`, e));
+    });
+  } catch {
+    // Inside a cache scope (e.g. getStockDetail) `after` is unavailable; the next page read schedules it.
+  }
+}
+
+/**
+ * Computes (unless given) and stores a market's snapshot. The caller holds the build
+ * claim or, like the cron, does not need one. An empty analysis (data outage) is not
+ * stored over a good one.
+ */
+export async function buildAndStore(marketId: MarketId, computed?: Snapshot): Promise<Snapshot> {
+  try {
+    const snap = computed ?? (await computeSnapshot(marketId));
+    if (snap.stocks.length === 0) {
+      await releaseBuild(marketId);
+      return snap;
+    }
+    await saveStoredPacked(marketId, snap.generatedAt, packSnapshot(snap));
+    memo.set(marketId, { generatedAt: snap.generatedAt, snap });
+    return snap;
+  } catch (e) {
+    await releaseBuild(marketId).catch(() => {});
+    throw e;
+  }
 }
 
 // JSON would turn NaN/±Infinity into null; tag them so they survive the trip.
