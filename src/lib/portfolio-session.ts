@@ -17,6 +17,10 @@ export async function isLoggedIn(): Promise<boolean> {
   const m = authMode();
   if (m.mode !== "on") return false;
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  // The expiry check reads Date.now(). With partialPrefetching, cookies() alone
+  // does not mark the render request-time, so /login failed with "unstable value
+  // Date.now() while prerendering"; connection() does.
+  await connection();
   return verifySessionToken(token, m.secret);
 }
 
