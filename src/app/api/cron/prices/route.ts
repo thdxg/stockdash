@@ -1,5 +1,6 @@
 import { dbStatus } from "@/lib/db/client";
 import { cronAuthorized } from "@/lib/cron-auth";
+import { withCronLog } from "@/lib/cron-log";
 import { isMarketId } from "@/lib/markets";
 import { runIngest } from "@/lib/prices";
 import { personalSymbols } from "@/lib/prices/personal";
@@ -24,12 +25,14 @@ export async function GET(request: Request) {
   if (!isMarketId(market)) return Response.json({ error: "market=kr|us 필요" }, { status: 400 });
   const budgetParam = Number(url.searchParams.get("budget"));
   const budgetMs = Number.isFinite(budgetParam) && budgetParam > 0 ? Math.min(budgetParam, 50_000) : undefined;
-  try {
-    const extra = await personalSymbols().catch(() => []);
-    const r = await runIngest(market, { budgetMs, extra, log: (l) => console.log(l) });
-    const { errors, ...rest } = r;
-    return Response.json({ ...rest, errors: errors.slice(0, 10) }, { headers: { "Cache-Control": "no-store" } });
-  } catch (e) {
-    return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
-  }
+  return withCronLog("prices", market, async () => {
+    try {
+      const extra = await personalSymbols().catch(() => []);
+      const r = await runIngest(market, { budgetMs, extra, log: (l) => console.log(l) });
+      const { errors, ...rest } = r;
+      return Response.json({ ...rest, errors: errors.slice(0, 10) }, { headers: { "Cache-Control": "no-store" } });
+    } catch (e) {
+      return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
+    }
+  });
 }

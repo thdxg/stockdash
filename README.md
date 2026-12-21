@@ -242,12 +242,55 @@ The first step toward validating the rules (ch29): the decisions are recorded ev
 | `DART_API_KEY` | No | DART OpenAPI key (free, opendart.fss.or.kr) for Korean disclosures. Without it every Korean stock shows 공시 미확인. |
 | `FINNHUB_API_KEY` | No | Finnhub key (free plan) for US earnings dates. Without it only research-note dates are shown and coverage stays 미확인. |
 | `AUTH_SECRET` | With `APP_PASSWORD` in production | Any long random string; signs the session cookie (`openssl rand -base64 32`). |
+| `ALERTS_TOKEN` | For push alerts | Any long random string, different from the others. Read-only token for `/api/alerts` only (see below); without it the route returns 503. |
 
 - **Without `APP_PASSWORD` there is no login**: anyone who has the URL can read and edit the portfolio, plans and journal. Set `APP_PASSWORD` and `AUTH_SECRET` if the deployment URL may be shared.
 - **Database on Vercel**: Vercel project → Storage → Create Database → Neon (Postgres) → connect it to the project. The integration adds `DATABASE_URL` (the pooled URL is fine; the client disables prepared statements for poolers). Redeploy after adding variables. Elsewhere (Neon console, Supabase) copy the connection string into `DATABASE_URL`.
 - Without `DATABASE_URL` on Vercel the private pages show a setup notice instead of failing. Locally (no `DATABASE_URL`, not on Vercel) data is stored in an embedded Postgres (PGlite) under `.data/pglite` (git-ignored; override with `PGLITE_DIR`).
 - Personal data is always read at request time and never put in a shared cache.
 - **After the first deploy** (schema v7): run `scripts/refresh-universe.ts` and `scripts/backfill-prices.ts all` against the production `DATABASE_URL` once (or let the price crons backfill over a few days); until the store has bars the analysis falls back to the core stocks.
+
+## Alerts feed for push notifications (`/api/alerts`, outside the book)
+
+Stage 8. A Claude scheduled task reads this endpoint and sends its `text` as a Claude app push; the app itself sends nothing. Every threshold is a 가정값 tagged `ALERTS_ASSUMPTIONS_VERSION` (`알림 가정값 v1`, `src/lib/alerts/rules.ts`). Alerts only *read* chart-layer outputs (decisions, A–F types, wait flags, market stage); they never change them, and "매수 검토", "기준 도달" or a type change is never worded as a buy/sell signal.
+
+**Access.** `GET /api/alerts?token=$ALERTS_TOKEN` (or `Authorization: Bearer …`), compared in constant time. `src/proxy.ts` lets exactly `/api/alerts` through without a login; no other route accepts the token, so it can read alerts and change alert status, nothing else. Unset `ALERTS_TOKEN` → 503. Treat the URL as a secret (it carries the token).
+
+**Privacy.** Alerts carry stock names, conditions, prices and weights (%) only: never amounts, balances or quantities. Broker reconcile texts (share counts) are replaced, the 보유 판단 카드's own words are not copied, and outside error strings pass through a mask (`noAmounts`). `scripts/check-alerts.ts` asserts it.
+
+**What is checked** (`src/lib/alerts/collect.ts`, each section isolated with a 40 s timeout; a section that fails is reported as 알림 점검 실패 and its open alerts are not resolved):
+
+| Section | Alert | 중요도 |
+| --- | --- | --- |
+| 보유 종목 (ch27, 보유 판단 카드) | 손절·추적 청산선 도달 / 청산 재검토 / 보유 판단 조건 충족 / 점검일 | 긴급 / 주의 / 주의 / 참고 |
+| 집중도 (portfolio 가정값) | 종목·섹터·통화 한도 초과 / 근접 (사용자 예외는 한 단계 낮춤) | 긴급 / 주의 |
+| 키움 동기화 | 동기화 멈춤 / 실패 / 잔고 대조 | 긴급 / 주의 / 대조 항목별 |
+| 관망 종목 (관심종목 + 관망 계획서) | 기록된 판정이 관망 → 매수 검토 (재검토 조건 충족) / 관망 사유 일부 해제 | 주의 / 참고 |
+| 시장 단계·위험 예산 | 지수별 단계 또는 예산 수준 변화 (`risk_budget_snapshots` 최근 2일): 하향 / 상향 | 주의 / 참고 |
+| IRP | 위험자산 비중 ≥ 67% 근접 / 한도(설정, 기본 70%) 초과 | 주의 / 긴급 |
+| 실적·공시 | 보유 종목의 예정 실적·주요 이벤트 D-3 ~ D-day, 하루 안의 새 주요 공시 | 주의 |
+| A–F 유형 (일반-장기) | 마지막 확정 종가의 유형이 직전 종가와 다름 (예: 셀트리온 B → D) | 주의 |
+| 가격 저장소 | 미백필(전부 → 기본 종목으로 대체 중 / 일부) · 확정 거래일 종가 지연 (장 마감 + 150분 후, 10% 이상 종목) | 긴급 / 주의·참고 / 주의 |
+| 판정 기록 | 저장소에 있는 최근 확정 거래일이 `decision_snapshots`에 없음 (장 마감 + 210분 후; 휴장일은 새 봉이 없어 알리지 않음) | 주의 |
+| 환경변수 | `DATABASE_URL`, `CRON_SECRET`, `APP_PASSWORD` 없음 (또는 `APP_PASSWORD`만 있고 `AUTH_SECRET` 없음) / `DART_API_KEY` 없음 | 긴급 / 주의 |
+| 크론 | 작업·시장별 마지막 실행 실패 (`cron_runs`, schema v10: every authorized cron call is logged) | 주의 |
+
+Watched stocks outside the universe have no recorded decisions and are listed in `notes` instead. Holidays are not modeled: when every symbol misses the same session, the price-delay alert says "휴장일이면 무시".
+
+**De-duplication** (`alert_events`, schema v10; `src/lib/alerts/state.ts`). One row per alert key: first/last detection, `sent_at`, `acked_at`, `resolved_at`. Keys of standing conditions carry no date (a concentration breach is one alert until it clears); one-day transitions (A–F change, 관망 → 매수 검토, budget change, price delay) carry the trade date. Each alert has a discrete `state` (e.g. near/over, the exit reasons); when severity or state changes, the alert is sent again. When a key is no longer detected and its section ran, it is resolved; if it comes back it is new.
+
+```
+GET /api/alerts?token=…                      detect + store; returns pending (to send) and active
+GET /api/alerts?token=…&mark=sent            same, and marks this response's pending alerts as sent
+GET /api/alerts?token=…&mark=sent&keys=a,b   marks only these keys as sent
+GET /api/alerts?token=…&mark=ack&keys=a,b    확인: not sent again until the state changes
+```
+
+Response: `send` (anything pending), `text` (Korean, at most 5 lines, 긴급 → 주의 → 참고, overflow as "외 n건"), `pending`, `active` and `activeText`, `resolved` (last 24 h), `counts`, `marked`, `sections` (ok and time per check) and `notes`. Without a database only the environment check runs and nothing is de-duplicated.
+
+Suggested scheduled-task flow: call with `&mark=sent`; if `send` is true, push `text` as is. (Or call without `mark`, push, then confirm with `&mark=sent&keys=…` from `pending`.)
+
+Checks: `npx tsx scripts/check-alerts.ts`.
 
 ## Develop
 

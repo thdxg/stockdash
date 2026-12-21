@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -365,6 +365,44 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
          updated_at timestamptz NOT NULL DEFAULT now(),
          PRIMARY KEY (mode, trade_date, order_no)
        )`,
+    ],
+  },
+  {
+    version: 10,
+    statements: [
+      // Alert state for /api/alerts (outside the book: notification plumbing). One row per alert key:
+      // when it was first/last detected, whether the current state was sent or acknowledged, and when
+      // it stopped being detected (resolved_at). `state` is a fingerprint (severity + discrete state):
+      // when it changes, sent_at/acked_at are cleared so the alert is sent again. Holds no amounts,
+      // balances or quantities: titles and details carry names, conditions, prices and weights only.
+      `CREATE TABLE IF NOT EXISTS alert_events (
+         key text PRIMARY KEY,
+         kind text NOT NULL,
+         category text NOT NULL,
+         section text NOT NULL,
+         severity text NOT NULL,
+         state text NOT NULL,
+         title text NOT NULL,
+         payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+         first_seen_at timestamptz NOT NULL DEFAULT now(),
+         last_seen_at timestamptz NOT NULL DEFAULT now(),
+         sent_at timestamptz,
+         acked_at timestamptz,
+         resolved_at timestamptz
+       )`,
+      `CREATE INDEX IF NOT EXISTS alert_events_open_idx ON alert_events (resolved_at)`,
+      // One row per cron call (job, market, ok, HTTP status, message) so failures can raise an alert.
+      `CREATE TABLE IF NOT EXISTS cron_runs (
+         id text PRIMARY KEY,
+         job text NOT NULL,
+         market text NOT NULL DEFAULT '',
+         started_at timestamptz NOT NULL,
+         duration_ms integer NOT NULL,
+         ok boolean NOT NULL,
+         status integer NOT NULL,
+         message text
+       )`,
+      `CREATE INDEX IF NOT EXISTS cron_runs_job_idx ON cron_runs (job, market, started_at DESC)`,
     ],
   },
 ];

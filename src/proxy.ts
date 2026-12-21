@@ -23,6 +23,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Everything except the login page, cron jobs (they check CRON_SECRET themselves),
-  // Next internals and static files.
-  matcher: ["/((?!login|api/cron/|_next/static|_next/image|favicon\\.ico|manifest\\.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // the alerts feed (it checks the read-only ALERTS_TOKEN itself), Next internals and static files.
+  matcher: ["/((?!login|api/cron/|api/alerts$|_next/static|_next/image|favicon\\.ico|manifest\\.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };

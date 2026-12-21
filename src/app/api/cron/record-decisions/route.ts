@@ -1,4 +1,5 @@
-import { timingSafeEqual } from "node:crypto";
+import { cronAuthorized } from "@/lib/cron-auth";
+import { withCronLog } from "@/lib/cron-log";
 import { dbStatus } from "@/lib/db/client";
 import { recordDecisions, type RecordResult } from "@/lib/decision-log";
 import { computeMacro, type MacroContext } from "@/lib/macro";
@@ -20,20 +21,11 @@ import type { MarketId } from "@/lib/universe";
 
 export const maxDuration = 60;
 
-function authorized(request: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  const header = request.headers.get("authorization") ?? "";
-  const a = Buffer.from(header);
-  const b = Buffer.from(`Bearer ${secret}`);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
 export async function GET(request: Request) {
   if (!process.env.CRON_SECRET) {
     return Response.json({ error: "CRON_SECRET 환경변수가 설정되지 않았습니다." }, { status: 503 });
   }
-  if (!authorized(request)) return Response.json({ error: "unauthorized" }, { status: 401 });
+  if (!cronAuthorized(request)) return Response.json({ error: "unauthorized" }, { status: 401 });
   const db = dbStatus();
   if (!db.ok) return Response.json({ error: db.message }, { status: 503 });
 
@@ -43,23 +35,25 @@ export async function GET(request: Request) {
   const markets: MarketId[] = m ? [m] : MARKET_IDS;
   const force = url.searchParams.get("force") === "1";
 
-  const results: RecordResult[] = [];
-  const budgets: BudgetRecordResult[] = [];
-  let macro: MacroContext | null = null;
-  for (const id of markets) {
-    try {
-      const snap = await computeSnapshot(id);
-      results.push(await recordDecisions(id, { force, snap }));
+  return withCronLog("record-decisions", m ?? "all", async () => {
+    const results: RecordResult[] = [];
+    const budgets: BudgetRecordResult[] = [];
+    let macro: MacroContext | null = null;
+    for (const id of markets) {
       try {
-        macro ??= await computeMacro();
-        budgets.push(await recordRiskBudget(snap, macro, { force }));
+        const snap = await computeSnapshot(id);
+        results.push(await recordDecisions(id, { force, snap }));
+        try {
+          macro ??= await computeMacro();
+          budgets.push(await recordRiskBudget(snap, macro, { force }));
+        } catch (e) {
+          budgets.push({ status: "failed", market: id, message: e instanceof Error ? e.message : String(e) });
+        }
       } catch (e) {
-        budgets.push({ status: "failed", market: id, message: e instanceof Error ? e.message : String(e) });
+        results.push({ status: "failed", market: id, message: e instanceof Error ? e.message : String(e) });
       }
-    } catch (e) {
-      results.push({ status: "failed", market: id, message: e instanceof Error ? e.message : String(e) });
     }
-  }
-  const failed = results.some((r) => r.status === "failed") || budgets.some((r) => r.status === "failed");
-  return Response.json({ results, budgets }, { status: failed ? 500 : 200, headers: { "Cache-Control": "no-store" } });
+    const failed = results.some((r) => r.status === "failed") || budgets.some((r) => r.status === "failed");
+    return Response.json({ results, budgets }, { status: failed ? 500 : 200, headers: { "Cache-Control": "no-store" } });
+  });
 }
