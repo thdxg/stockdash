@@ -81,9 +81,13 @@ function indexStates(cfg: MarketConfig, results: Map<string, History>): IndexSta
  * Pulls two years of daily history for the whole universe (SMA200 slope and
  * 252-day RS need more than one year) and runs the analysis. Cached for an
  * hour (Next.js `hours` profile); the Refresh button forces a rerun.
+ *
+ * `remote`: plain `use cache` is per-instance memory, which on Vercel is mostly
+ * cold, so most page loads recomputed the whole snapshot (12–19 s). The remote
+ * entry (~0.5 MB per market) is shared by every instance and deploy.
  */
 export async function getSnapshot(marketId: MarketId): Promise<Snapshot> {
-  "use cache";
+  "use cache: remote";
   cacheLife("hours");
   cacheTag("market", `market:${marketId}`);
   return computeSnapshot(marketId);
