@@ -9,6 +9,7 @@ import { SCHEMA_VERSION } from "./db/schema";
 import { rMultiple, rewardRisk } from "./risk";
 import { type DcaPlan, type IrpProduct, blockedReason } from "./irp/rules";
 import { listDcaPlans, listIrpProducts, upsertDcaPlan, upsertIrpProduct } from "./irp/store";
+import { listLookThrough, saveManual, type ManualLookThrough } from "./exposure/lookthrough";
 import {
   type AccountId,
   type Checklist,
@@ -422,10 +423,12 @@ export type Backup = {
   /** Added in schema v3; missing in older backups. */
   irpProducts?: IrpProduct[];
   irpDcaPlans?: DcaPlan[];
+  /** Added in schema v8: hand-entered ETF top 10 (the Naver data is refetched). */
+  etfLookthrough?: { symbol: string; name: string; manual: ManualLookThrough }[];
 };
 
 export async function exportAll(): Promise<Backup> {
-  const [settings, plans, positions, trades, watchlist, irpProducts, irpDcaPlans] = await Promise.all([
+  const [settings, plans, positions, trades, watchlist, irpProducts, irpDcaPlans, lookthrough] = await Promise.all([
     getSettings(),
     listPlans(),
     listPositions("all"),
@@ -433,6 +436,7 @@ export async function exportAll(): Promise<Backup> {
     listWatch(),
     listIrpProducts(),
     listDcaPlans(),
+    listLookThrough(),
   ]);
   return {
     app: "stockdash",
@@ -445,6 +449,7 @@ export async function exportAll(): Promise<Backup> {
     watchlist,
     irpProducts,
     irpDcaPlans,
+    etfLookthrough: lookthrough.flatMap((r) => (r.manual ? [{ symbol: r.symbol, name: r.name, manual: r.manual }] : [])),
   };
 }
 
@@ -458,7 +463,7 @@ export async function importAll(b: Backup): Promise<{ irpSkipped: string[] }> {
   const db = await getDb();
   const irpSkipped: string[] = [];
   await db.transaction(async (tx) => {
-    for (const t of ["plans", "positions", "trades", "watchlist", "settings", "irp_products", "irp_dca_plans"]) {
+    for (const t of ["plans", "positions", "trades", "watchlist", "settings", "irp_products", "irp_dca_plans", "etf_lookthrough"]) {
       await tx.query(`DELETE FROM ${t}`);
     }
     await saveSettings(b.settings, tx);
@@ -474,6 +479,7 @@ export async function importAll(b: Backup): Promise<{ irpSkipped: string[] }> {
       await upsertIrpProduct(p, tx);
     }
     for (const d of b.irpDcaPlans ?? []) await upsertDcaPlan(d, tx);
+    for (const e of b.etfLookthrough ?? []) if (e?.symbol && e.manual) await saveManual(e.symbol, e.name ?? "", e.manual, tx);
   });
   return { irpSkipped };
 }

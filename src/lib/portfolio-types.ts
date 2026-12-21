@@ -3,6 +3,7 @@
 
 import type { ExitPlan } from "./exits/rules";
 import type { HoldCard } from "./hold/rules";
+import { DEFAULT_PORTFOLIO_SETTINGS, mergePortfolioSettings, type PortfolioSettings } from "./exposure/settings";
 
 export type Market = "kr" | "us";
 
@@ -135,6 +136,8 @@ export type Settings = {
   /** Allow fractional US share quantities (off: whole shares). */
   fractionalUs: boolean;
   irp: IrpSettings;
+  /** Concentration limits and exceptions (outside the book, PORTFOLIO_ASSUMPTIONS_VERSION). */
+  portfolio: PortfolioSettings;
 };
 
 const BOOK_RULES: AccountRules = { riskPerTradePct: 1, maxOpenRiskPct: 6, maxPositionWeightPct: 20, maxStopDistancePct: 15 };
@@ -163,6 +166,7 @@ export const DEFAULT_SETTINGS: Settings = {
     minOrderKrw: 100_000,
     dcaSpeed: { active: 1, reduce: 0.7, hold: 0.4 },
   },
+  portfolio: DEFAULT_PORTFOLIO_SETTINGS,
 };
 
 /** Balance of one account in a market's currency. */
@@ -255,6 +259,7 @@ export function mergeSettings(raw: unknown): Settings {
       minOrderKrw: num(ri.minOrderKrw, d.irp.minOrderKrw),
       dcaSpeed: stage(ri.dcaSpeed, d.irp.dcaSpeed),
     },
+    portfolio: mergePortfolioSettings(r.portfolio),
   };
 }
 

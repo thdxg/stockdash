@@ -88,4 +88,4 @@ export function safeNext(next: unknown): string {
   return typeof next === "string" && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/login") ? next : "/";
 }
 
-export const PRIVATE_PREFIXES = ["/portfolio", "/plans", "/journal", "/settings"];
+export const PRIVATE_PREFIXES = ["/portfolio", "/plans", "/journal", "/settings", "/irp", "/exposure"];

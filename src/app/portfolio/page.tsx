@@ -14,6 +14,7 @@ import { PositionCalculator } from "@/components/portfolio/position-calculator";
 import { PrivateGate } from "@/components/portfolio/private-gate";
 import { getSettings, hasSettings, listPositions, listWatch } from "@/lib/portfolio-store";
 import { getQuote, getQuotes } from "@/lib/portfolio-market";
+import { loadExposureView } from "@/lib/exposure/state";
 import { type AccountSummary, type PositionView, summarize, viewPosition } from "@/lib/portfolio-view";
 import {
   ACCOUNT_IDS,
@@ -140,6 +141,10 @@ async function Portfolio({ searchParams }: { searchParams: PageProps<"/portfolio
           </Link>
         </p>
       )}
+
+      <Suspense fallback={<Skeleton className="h-16 w-full" />}>
+        <ExposureTeaser />
+      </Suspense>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         <NetWorthCard worth={worth} settings={settings} irpLive={irpLive} />
@@ -506,6 +511,40 @@ function PositionsTable({ rows, evals }: { rows: PositionView[]; evals: Map<stri
         </TableBody>
       </Table>
     </Card>
+  );
+}
+
+/** One line from the consolidated view (/exposure): concentration and mix across the three accounts. */
+async function ExposureTeaser() {
+  let v: Awaited<ReturnType<typeof loadExposureView>>;
+  try {
+    v = await loadExposureView("all");
+  } catch (e) {
+    console.warn("[exposure teaser]", e instanceof Error ? e.message : e);
+    return null;
+  }
+  if (v.report.totalKrw <= 0) return null;
+  const rs = Object.fromEntries(v.report.riskSafe.map((b) => [b.key, b.pct]));
+  const foreign = (v.fxScen.foreignKrw / v.report.totalKrw) * 100;
+  const over = v.findings.filter((f) => f.status === "over");
+  const near = v.findings.filter((f) => f.status === "near");
+  const tag = (f: (typeof v.findings)[number]) => `${f.label} ${fmtP(f.pct)}${f.exception ? " (사용자 예외)" : ""}`;
+  return (
+    <Link href="/exposure" className="block rounded-lg border px-3 py-2 text-sm transition-colors hover:bg-muted/50">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="font-medium">통합 노출 (3개 계좌, ETF 투시)</span>
+        <span className="tabular-nums">위험자산 {fmtP(rs.risk ?? 0)} · 안전자산 {fmtP(rs.safe ?? 0)}</span>
+        <span className="tabular-nums">외화 실질 {fmtP(foreign)}</span>
+        {over.length > 0 && (
+          <span className="flex items-center gap-1 text-destructive">
+            <AlertTriangle className="size-3.5" /> 한도 초과: {over.map(tag).join(", ")}
+          </span>
+        )}
+        {near.length > 0 && <span className="text-amber-700 dark:text-amber-400">근접: {near.map(tag).join(", ")}</span>}
+        {v.findings.length === 0 && <span className="text-muted-foreground">집중도 한도 이내</span>}
+        <span className="ml-auto text-xs text-muted-foreground underline">자세히 →</span>
+      </div>
+    </Link>
   );
 }
 

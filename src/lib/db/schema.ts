@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -284,6 +284,22 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
        )`,
       // Which universe a recorded decision came from (wide universe vs the curated list).
       `ALTER TABLE decision_snapshots ADD COLUMN IF NOT EXISTS universe text`,
+    ],
+  },
+  {
+    version: 8,
+    statements: [
+      // ETF look-through (outside the book): what Naver's ETF analysis reports (auto) and the
+      // owner's manual top-10 entry (manual, overrides the constituent list). Keyed by ETF symbol.
+      `CREATE TABLE IF NOT EXISTS etf_lookthrough (
+         symbol text PRIMARY KEY,
+         name text NOT NULL DEFAULT '',
+         auto jsonb,
+         auto_fetched_at timestamptz,
+         auto_error text,
+         manual jsonb,
+         updated_at timestamptz NOT NULL DEFAULT now()
+       )`,
     ],
   },
 ];
