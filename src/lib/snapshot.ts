@@ -121,20 +121,30 @@ async function getPackedSnapshot(marketId: MarketId): Promise<string> {
 
 type GlobalWithSnapshots = typeof globalThis & { __stockdashSnapshots?: Map<MarketId, { generatedAt: number; snap: Snapshot }> };
 const memo = ((globalThis as GlobalWithSnapshots).__stockdashSnapshots ??= new Map());
+const firstBuild = new Map<MarketId, Promise<Snapshot | null>>();
 
 /** Stored snapshot (memory when current), scheduling a rebuild when stale; null when none is stored. */
 async function readStoredSnapshot(marketId: MarketId): Promise<Snapshot | null> {
   const meta = await loadStoredMeta(marketId);
   if (!meta) {
-    // Nothing stored yet (first run): build and store it now if no one else is.
-    return (await claimBuild(marketId)) ? await buildAndStore(marketId) : null;
+    // Nothing stored yet (first run): build and store it now if no one else is. Calls in
+    // this instance share one build (React `cache` does not dedupe in route handlers).
+    let p = firstBuild.get(marketId);
+    if (!p) {
+      p = (async () => ((await claimBuild(marketId)) ? await buildAndStore(marketId) : null))().finally(() => firstBuild.delete(marketId));
+      firstBuild.set(marketId, p);
+    }
+    return p;
   }
   let snap = memo.get(marketId)?.generatedAt === meta.generatedAt ? memo.get(marketId)!.snap : null;
   if (!snap) {
+    const t0 = Date.now();
     const row = await loadStoredPacked(marketId);
     if (!row) return null;
+    const t1 = Date.now();
     snap = unpackSnapshot(row.packed);
     memo.set(marketId, { generatedAt: row.generatedAt, snap });
+    console.log(`[snapshot] ${marketId} loaded stored copy: read ${t1 - t0} ms, unpack ${Date.now() - t1} ms`);
   }
   if (isStale(marketId, meta.generatedAt) && !(meta.buildingSince && Date.now() - meta.buildingSince < 180_000)) {
     scheduleRebuild(marketId);
