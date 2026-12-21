@@ -409,7 +409,7 @@ export type StockDetail = {
 export async function getStockDetail(symbol: string): Promise<StockDetail | null> {
   "use cache";
   cacheLife("hours");
-  cacheTag("market", `stock:${symbol}`);
+  cacheTag("market", `stock:${symbol}`, `stocks:${marketForSymbol(symbol).id}`);
 
   let h: History;
   try {

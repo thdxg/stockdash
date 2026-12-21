@@ -118,7 +118,7 @@ Chart layer, following `docs/chart-lessons/README.md` item 17 (which also lists 
 
 `src/lib/events/` collects facts the chart cannot show; it never changes A–F types or indicators. Its own assumptions carry `EVENTS_ASSUMPTIONS_VERSION` (`이벤트 가정값 v1`: 30-day DART lookback, 45-day horizon, the title keyword lists).
 
-- **Korea**: DART OpenAPI (`DART_API_KEY`): `corpCode.xml` maps the stock code to DART's corp code, `list.json` returns the last 30 days of filings. Titles are classified as 실적(잠정실적·손익구조 변동), 유상증자, CB/BW(EB 포함), 최대주주 변경, 주식담보 (only when the title says 담보; pledges inside 대량보유 reports are not read), 거래소 조치, 기타. DART has no future schedule, so upcoming dates come from the research notes only.
+- **Korea**: DART OpenAPI (`DART_API_KEY`): `corpCode.xml` maps the stock code to DART's corp code. It is a ~3.6 MB zip that takes minutes to download from a US region, so the weekly `/api/cron/dart-corp` stores it in `dart_corp_codes` (schema v13; by hand: `scripts/refresh-dart-corp.ts`) and pages only read that table (missing table = 공시 미확인). `list.json` returns the last 30 days of filings. Titles are classified as 실적(잠정실적·손익구조 변동), 유상증자, CB/BW(EB 포함), 최대주주 변경, 주식담보 (only when the title says 담보; pledges inside 대량보유 reports are not read), 거래소 조치, 기타. DART has no future schedule, so upcoming dates come from the research notes only.
 - **US**: no free keyless earnings calendar was found (Yahoo's calendar endpoints need a session crumb, its chart API returns no earnings, Naver has none). With `FINNHUB_API_KEY` (free plan) the Finnhub earnings calendar is used (status "일부 확인": dilution filings stay unchecked); without it, only the dated `events` of `data/insights/us.json` that name the symbol, labeled "리서치 노트(에이전트 작성)".
 - **KRX risk groups**: 거래정지 (Naver per-stock trading status) and 관리종목 (Naver's 관리종목 lists) are automatic; 우선주 from the code's last character; 신규상장 = fewer than 200 confirmed bars. 투자주의·경고·위험 has no free source and stays "미확인" with KIND/DART links.
 - **Defaults**: no key, a failed request or a missing mapping gives **공시 미확인**, never "no events". Each source is cached per day (`'use cache'` keyed by date) and failures are not cached.
@@ -249,7 +249,7 @@ The first step toward validating the rules (ch29): the decisions are recorded ev
 | --- | --- | --- |
 | `DATABASE_URL` | On Vercel | Postgres connection string (Neon, Vercel Postgres, Supabase…). Tables are created automatically on first use. |
 | `APP_PASSWORD` | No | If set, the **whole site** (market pages included) requires logging in at `/login` (`src/proxy.ts`); private server actions also check the session themselves. |
-| `CRON_SECRET` | For the crons | Any long random string. Vercel Cron sends it as `Authorization: Bearer …` to `/api/cron/*` (prices, universe, record-decisions); without it they refuse to run. |
+| `CRON_SECRET` | For the crons | Any long random string. Vercel Cron sends it as `Authorization: Bearer …` to `/api/cron/*` (prices, universe, record-decisions, gate, dart-corp); without it they refuse to run. |
 | `DART_API_KEY` | No | DART OpenAPI key (free, opendart.fss.or.kr) for Korean disclosures. Without it every Korean stock shows 공시 미확인. |
 | `FINNHUB_API_KEY` | No | Finnhub key (free plan) for US earnings dates. Without it only research-note dates are shown and coverage stays 미확인. |
 | `AUTH_SECRET` | With `APP_PASSWORD` in production | Any long random string; signs the session cookie (`openssl rand -base64 32`). |
@@ -354,8 +354,8 @@ Login-protected (운용 menu). Shows the open alerts as of the last detection (m
 
 **First deploy**
 
-1. Add the variables above and redeploy. Tables are created on first use (schema v12).
-2. Backfill once against the production database: `DATABASE_URL=… NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts` then `… npx tsx scripts/backfill-prices.ts all` (or let the price crons backfill over a few days).
+1. Add the variables above and redeploy. Tables are created on first use (schema v13).
+2. Backfill once against the production database: `DATABASE_URL=… NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts` then `… npx tsx scripts/backfill-prices.ts all` (or let the price crons backfill over a few days). With `DART_API_KEY` set, also call `/api/cron/dart-corp` once (or run `scripts/refresh-dart-corp.ts`) so Korean disclosures do not wait for Saturday.
 3. Open `/alerts` → 지금 점검: the 환경변수 and 크론 rows should be clear.
 4. Log in and fill `/settings` (accounts, balances, risk rules; optionally save funnel cutoffs from `/screener`).
 
@@ -369,6 +369,7 @@ Login-protected (운용 menu). Shows the open alerts as of the last detection (m
 | `/api/cron/prices?market=us&batch=1..4` | 21:10, 21:20, 21:30, 21:40 | 06:10–06:40 (+1) | US daily bars |
 | `/api/cron/record-decisions?market=us` | 22:00 | 07:00 (+1) | US decision record |
 | `/api/cron/universe?market=kr` / `us` | Sat 23:20 / 23:25 | Sun 08:20 / 08:25 | Universe refresh |
+| `/api/cron/dart-corp` | Sat 23:35 | Sun 08:35 | DART corp code table (needs `DART_API_KEY`) |
 
 The price routes skip holidays by themselves (expected session from the calendar). On the Hobby plan cron times are accurate only to the hour.
 

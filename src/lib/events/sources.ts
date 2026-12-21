@@ -1,10 +1,12 @@
-// Network sources of the events layer. Each fetcher is cached for a day
-// ('use cache' + cacheLife("days"), keyed by the date it is asked for) and
+// Network sources of the events layer. Each fetcher (except the corpCode
+// download) is cached for a day ('use cache' + cacheLife("days"), keyed by the
+// date it is asked for) and
 // THROWS on failure, so a failure is never cached and the caller turns it
 // into "미확인". Public market data only; nothing personal is sent or cached.
 //
 // - DART OpenAPI (opendart.fss.or.kr, DART_API_KEY): corpCode.xml (stock code →
-//   corp code) and list.json (a company's disclosures over a date range).
+//   corp code; downloaded by the dart-corp cron and stored in the DB) and
+//   list.json (a company's disclosures over a date range).
 // - Naver mobile API (m.stock.naver.com, free, unofficial): per-stock trading
 //   halt status and the 관리종목 lists for KOSPI/KOSDAQ.
 // - Finnhub (finnhub.io, FINNHUB_API_KEY, free plan): US earnings calendar.
@@ -20,19 +22,28 @@ const DART = "https://opendart.fss.or.kr/api";
 
 export const hasDartKey = () => !!process.env.DART_API_KEY;
 
-/** stock code → DART corp code, listed companies only. */
-export async function dartCorpCodes(dateKey: string): Promise<Record<string, string>> {
-  "use cache";
-  cacheLife("days");
-  cacheTag("events", `dart-corp:${dateKey}`);
+/**
+ * Downloads corpCode.xml and returns stock code → DART corp code (listed companies only).
+ * Not cached and slow (a ~3.6 MB zip; over a minute from outside Korea): only the
+ * dart-corp cron and scripts call it, pages read the stored copy (dart-corp.ts).
+ */
+export async function downloadDartCorpCodes(timeoutMs = 240_000): Promise<Record<string, string>> {
   const key = process.env.DART_API_KEY;
   if (!key) throw new Error("DART_API_KEY 미설정");
-  const res = await fetch(`${DART}/corpCode.xml?crtfc_key=${encodeURIComponent(key)}`, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(60_000),
-  });
-  if (!res.ok) throw new Error(`DART corpCode HTTP ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer());
+  let buf: Buffer;
+  try {
+    const res = await fetch(`${DART}/corpCode.xml?crtfc_key=${encodeURIComponent(key)}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) throw new Error(`DART corpCode HTTP ${res.status}`);
+    buf = Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    if (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")) {
+      throw new Error(`DART corpCode: ${Math.round(timeoutMs / 1000)}초 안에 내려받지 못함`);
+    }
+    throw e;
+  }
   if (buf.subarray(0, 2).toString() !== "PK") {
     // Errors come back as a small XML/JSON body with status and message.
     const text = buf.toString("utf8").slice(0, 300);

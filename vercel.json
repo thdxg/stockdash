@@ -13,6 +13,7 @@
     { "path": "/api/cron/prices?market=us&batch=4", "schedule": "40 21 * * 1-5" },
     { "path": "/api/cron/record-decisions?market=us", "schedule": "0 22 * * 1-5" },
     { "path": "/api/cron/universe?market=kr", "schedule": "20 23 * * 6" },
+    { "path": "/api/cron/dart-corp", "schedule": "35 23 * * 6" },
     { "path": "/api/cron/universe?market=us", "schedule": "25 23 * * 6" }
   ]
 }

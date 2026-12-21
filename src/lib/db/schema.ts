@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -458,6 +458,23 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
       // type changed on this trade date) and the type before the current run. NULL on older rows.
       `ALTER TABLE decision_snapshots ADD COLUMN IF NOT EXISTS type_days integer`,
       `ALTER TABLE decision_snapshots ADD COLUMN IF NOT EXISTS prev_type text`,
+    ],
+  },
+  {
+    version: 13,
+    statements: [
+      // DART corp codes (stock code → DART 고유번호) for listed companies, filled by
+      // /api/cron/dart-corp. DART's corpCode.xml is a ~3.6 MB zip that downloads slowly
+      // outside Korea, so pages read this table instead of fetching the file on render.
+      `CREATE TABLE IF NOT EXISTS dart_corp_codes (
+         stock_code text PRIMARY KEY,
+         corp_code text NOT NULL
+       )`,
+      `CREATE TABLE IF NOT EXISTS dart_corp_meta (
+         id integer PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+         fetched_at timestamptz NOT NULL,
+         count integer NOT NULL
+       )`,
     ],
   },
 ];

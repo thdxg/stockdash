@@ -9,8 +9,8 @@
 import { getInsights } from "../insights";
 import type { MarketId } from "../universe";
 import { addDays, classifyDartTitle, classifyNoteTitle, compact, dashed, eventLinks, krxCode, krxRiskTags } from "./classify";
+import { lookupDartCorpCodes } from "./dart-corp";
 import {
-  dartCorpCodes,
   dartList,
   finnhubEarnings,
   hasDartKey,
@@ -78,7 +78,7 @@ export async function getEvents(marketId: MarketId, targets: EventTarget[]): Pro
 
   if (marketId === "kr") {
     const [corp, managed] = await Promise.all([
-      hasDartKey() ? dartCorpCodes(today).then((m) => ({ ok: true as const, m }), (e) => ({ ok: false as const, err: errMsg(e) })) : null,
+      hasDartKey() ? lookupDartCorpCodes(targets.map((t) => krxCode(t.symbol))) : null,
       naverManagedCodes(today).then((c) => new Set(c), () => null),
     ]);
     const results = await pool(targets, 6, async (t) => {
@@ -89,11 +89,11 @@ export async function getEvents(marketId: MarketId, targets: EventTarget[]): Pro
         coverage = { status: "unknown", note: "공시 미확인 — DART_API_KEY 미설정", checkedAt: null };
       } else if (!corp.ok) {
         coverage = { status: "unknown", note: `공시 미확인 — DART 고유번호 조회 실패 (${corp.err})`, checkedAt: null };
-      } else if (!corp.m[code]) {
+      } else if (!corp.codes[code]) {
         coverage = { status: "unknown", note: "공시 미확인 — DART 고유번호를 찾지 못함", checkedAt: null };
       } else {
         try {
-          const items = await dartList(corp.m[code], compact(from), compact(today), EVENT_ASSUMED.maxDartPages);
+          const items = await dartList(corp.codes[code], compact(from), compact(today), EVENT_ASSUMED.maxDartPages);
           events = items.map((d) => ({
             date: dashed(d.rcept_dt),
             kind: classifyDartTitle(d.report_nm),
