@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-20T20:00:00+09:00",
-  "summary": "지난주(12/14~18) 미국 증시는 한 달간의 급락 뒤 반등해 S&P 500이 3.3%, 나스닥이 5.5% 올랐고, 나스닥은 조정 구간에서 벗어났습니다. 다만 S&P 500은 여전히 200일선(약 7,377) 아래에 있고, 12월 9일 연준의 금리 인상(4.00~4.25%)과 10년물 금리 약 4.98%가 부담이라 모델이 보는 리스크오프 판단과 맞닿아 있습니다. 이번 주는 성탄 연휴로 거래일이 짧고, 12/23 PCE·3분기 GDP 확정치가 1월 추가 인상 확률(약 85%)을 가늠할 핵심 지표입니다.",
+  "generatedAt": "2026-12-21T21:30:00+09:00",
+  "summary": "S&P 500은 18일(금) 7,301.33(+1.5%)으로 마감하며 3거래일 연속 반등했고, 주간으로 약 3.3% 올랐습니다(나스닥 +1.9%, 주간 약 5.5%). 15일 고점 대비 10% 조정권에 들어간 뒤 기술·반도체주가 반등을 이끌었고, 18일에는 11개 섹터가 모두 올랐습니다. 다만 지수는 10월 6일 사상 최고치보다 약 6.6% 낮고, 10년물 국채금리는 약 4.98%로 높은 수준이 이어집니다. 18일 반등에는 약 7.6조 달러 규모의 쿼드러플 위칭과 지수 리밸런싱 수급이 섞여 있어, 휴일로 짧아진 이번 주(23일 PCE·GDP, 24일 조기 폐장, 25일 휴장)에 반등이 거래량을 동반해 이어지는지가 확인 포인트입니다.",
   "marketNotes": [
-    "연준은 12/9 기준금리를 25bp 올려 4.00~4.25%로 만장일치 결정, 2027년 추가 인상을 시사했습니다. 윌리엄스 뉴욕 연은 총재도 18일 AI발 수요가 '다소 더 높은 금리'를 의미한다고 언급했습니다.",
-    "CME FedWatch 기준 1월 FOMC(1/26~27) 추가 인상 확률은 약 85%로, 금리 부담이 이어지고 있습니다.",
-    "주간 반등은 반도체(필라델피아 반도체지수 +11.2%)가 주도했지만, 마이크론은 보수적 가이던스로 18일 약 6% 하락했습니다.",
-    "11월 소매판매는 보합, 주택착공·허가는 감소한 반면 미시간대 소비자심리는 10개월 만에 최고치로 지표가 엇갈렸습니다.",
-    "S&P 500은 기록 고점 대비 약 9% 아래에서 반등 중이며, 200일선 회복 여부가 단기 추세의 분기점입니다."
+    "지수 경로: S&P 500 종가 6,893.46(15일) → 6,974.08(16일) → 7,196.60(17일, +3.19%) → 7,301.33(18일). 나스닥은 23,106 → 24,888로 회복했습니다.",
+    "18일 반등은 쿼드러플 위칭(약 7.6조 달러 만기)과 S&P 500 분기 리밸런싱·나스닥100 정기 변경이 겹친 날이라, 장 막판 수급이 과장됐을 수 있습니다. 이번 주 휴장 전 얇은 거래에서 같은 강도가 유지되는지 봐야 합니다.",
+    "VIX는 약 17.39로 내려왔지만 10년물 금리는 약 4.98%, 모기지 금리는 7% 위에 머물러 있어 금리 민감 업종(부동산·유틸리티)에는 여전히 부담입니다.",
+    "한 주간 리뷰는 반도체 반등에도 SPY가 아직 200일선 아래라고 지적합니다. 장기 추세 회복 여부는 확인되지 않은 상태로 봅니다.",
+    "18일 마이크론은 6.2% 하락해, 반도체 반등 안에서도 메모리는 실적 이후 차별화가 나타났습니다."
   ],
   "sectors": [
     {
@@ -82,10 +82,6 @@
   ],
   "events": [
     {
-      "date": "2026-12-21",
-      "title": "나스닥100 정기 변경·S&P 500 분기 리밸런싱 적용 (CoreWeave 제외 등)"
-    },
-    {
       "date": "2026-12-22",
       "title": "컨퍼런스보드 12월 소비자신뢰지수, Paychex·KB Home 실적",
       "symbols": [
@@ -133,20 +129,40 @@
   ],
   "sources": [
     {
-      "title": "Williams Says Somewhat Higher Rates Needed as AI Delivers the Demand Before the Supply",
-      "url": "https://pro.thestreet.com/stock-market-today/williams-says-somewhat-higher-rates-needed-as-ai-delivers-the-demand-before-the-supply"
+      "title": "How major US stock indexes fared Friday 12/18/2026",
+      "url": "https://finance.yahoo.com/markets/world-indices/articles/major-us-stock-indexes-fared-212032624.html"
+    },
+    {
+      "title": "Stocks close higher a third day: Nasdaq up 1.9%, S&P 500 gains 3.3% on the week",
+      "url": "https://thecompanychronicle.com/story/stocks-close-nasdaq-up-1-9-percent-sp500-3-3-percent-week-micron-falls-6-2-percent-december-18-2026"
+    },
+    {
+      "title": "Weekend brief: stocks gain 3.3% in a week, but the 10-year yield rises to 4.98%",
+      "url": "https://thecompanychronicle.com/story/weekend-brief-december-19-2026"
+    },
+    {
+      "title": "Weekly Market Review: Chips Rip Back, SPY Under 200-Day",
+      "url": "https://theglassdesk.substack.com/p/weekly-market-review-dec-18-2026"
+    },
+    {
+      "title": "S&P 500 Nasdaq Three-Day Rally Dec 18, 2026: Witching Day",
+      "url": "https://blog.kcex.com/markets/sp-500-nasdaq-three-day-rally-december-18-2026-quadruple-witching-crypto/"
+    },
+    {
+      "title": "Stock market news for Dec. 17, 2026 (CNBC)",
+      "url": "https://www.cnbc.com/2026/12/16/stock-market-today-live-updates.html"
+    },
+    {
+      "title": "Weekly event calendar 12/21–12/25/2026 (Investrade)",
+      "url": "https://investrade.com/weekly-event-calendar-12-21-2026-12-25-2026/"
+    },
+    {
+      "title": "Week in Focus – 21st-24th December 2026 (Newsquawk)",
+      "url": "https://www.newsquawk.com/headlines/week-in-focus--21st-24th-december-2026-highlights-include-us-pce-chinese-lpr-tokyo-cpi-minutes-from-rba-and-boc"
     },
     {
       "title": "Federal Reserve press release, December 9, 2026",
       "url": "https://federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm"
-    },
-    {
-      "title": "Glancing back at a busy week of market data",
-      "url": "https://finviz.com/news/435275/glancing-back-at-a-busy-week-of-market-data"
-    },
-    {
-      "title": "The Week Ahead: Final US Q3 GDP and November PCE Due on Same Day, Nasdaq 100 Index Rebalancing, US Stocks Early Close for Christmas Week",
-      "url": "https://www.hkmoneyclub.com/en/2026/12/20/the-week-ahead-final-us-q3-gdp-and-november-pce-due-on-same-day-nasdaq-100-index-rebalancing-us-stocks-early-close-for-christmas-week/"
     },
     {
       "title": "BLS release schedule, January 2027",
