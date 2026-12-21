@@ -21,6 +21,8 @@ export type ScreenerItem = Pick<
 > & {
   rs60: number | null;
   rsN60: number;
+  /** Days in the current A–F type (ch13); transitions stay on the stock page. */
+  typeRun: { days: number; capped: boolean; prev: StockAnalysis["typeHistory"]["prev"]; since: string | null };
   decision: Pick<StockAnalysis["decision"], "decision" | "summary" | "marketOverride">;
 };
 
@@ -42,6 +44,7 @@ export function toScreenerItem(s: StockAnalysis): ScreenerItem {
     events: s.events,
     volEventWarning: s.volEventWarning,
     rs60: s.rsPct[60],
+    typeRun: { days: s.typeHistory.days, capped: s.typeHistory.capped, prev: s.typeHistory.prev, since: s.typeHistory.since },
     rsN60: s.rsN[60],
     decision: { decision: s.decision.decision, summary: s.decision.summary, marketOverride: s.decision.marketOverride },
   };

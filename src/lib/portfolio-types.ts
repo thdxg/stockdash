@@ -5,6 +5,7 @@ import type { ExitPlan } from "./exits/rules";
 import type { HoldCard } from "./hold/rules";
 import { DEFAULT_PORTFOLIO_SETTINGS, mergePortfolioSettings, type PortfolioSettings } from "./exposure/settings";
 import { DEFAULT_GATE_SETTINGS, mergeGateSettings, type GateSettings } from "./gate/settings";
+import { cleanFunnelOverrides, type FunnelOverrides } from "./funnel";
 
 export type Market = "kr" | "us";
 
@@ -146,6 +147,12 @@ export type Settings = {
   portfolio: PortfolioSettings;
   /** 전업 전환 게이트: pilot start, profit target, system-account bar, capital stages (GATE_ASSUMPTIONS_VERSION). */
   gate: GateSettings;
+  /**
+   * Selection-funnel cutoffs the owner saved per market (ch07·ch14 거래대금 and the rest):
+   * only keys that differ from FUNNEL_ASSUMED. Applies to /screener's funnel only, never
+   * to decisions, breadth or the decision record.
+   */
+  funnel: Record<Market, FunnelOverrides>;
 };
 
 const BOOK_RULES: AccountRules = { riskPerTradePct: 1, maxOpenRiskPct: 6, maxPositionWeightPct: 20, maxStopDistancePct: 15 };
@@ -176,6 +183,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   portfolio: DEFAULT_PORTFOLIO_SETTINGS,
   gate: DEFAULT_GATE_SETTINGS,
+  funnel: { kr: {}, us: {} },
 };
 
 /** Balance of one account in a market's currency. */
@@ -270,6 +278,7 @@ export function mergeSettings(raw: unknown): Settings {
     },
     portfolio: mergePortfolioSettings(r.portfolio),
     gate: mergeGateSettings(r.gate),
+    funnel: { kr: cleanFunnelOverrides("kr", obj(r.funnel).kr), us: cleanFunnelOverrides("us", obj(r.funnel).us) },
   };
 }
 

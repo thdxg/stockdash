@@ -43,6 +43,10 @@ export type DecisionRow = {
   eventCheck: CoverageStatus | null;
   /** Population the decision came from (snapshot.universe.tag); null before schema v7. */
   universe: string | null;
+  /** Confirmed sessions in the current A–F type at the trade date (1 = changed that day); null before schema v12 or when longer than the lookback is unknown. */
+  typeDays: number | null;
+  /** Type before the current run; null when unknown. */
+  prevType: MaPositionCode | null;
   createdAt?: string;
 };
 
@@ -75,6 +79,8 @@ export function rowsFromSnapshot(snap: Snapshot): { tradeDate: string | null; ro
       assumptionsVersion: snap.assumptions,
       eventCheck: s.decision.eventCheck,
       universe: snap.universe.tag,
+      typeDays: s.position.code === "na" ? null : s.typeHistory.days,
+      prevType: s.typeHistory.prev,
     });
   }
   return { tradeDate, rows, stale };
@@ -128,15 +134,15 @@ export async function recordDecisions(
       const params: unknown[] = [];
       const values = part
         .map((r) => {
-          params.push(r.tradeDate, r.market, r.symbol, r.close, r.decision, JSON.stringify(r.waitFlags), r.maType, r.score, r.marketStage, r.sectorId, r.assumptionsVersion, r.eventCheck, r.universe);
-          const k = params.length - 13;
-          const ph = Array.from({ length: 13 }, (_, j) => (j === 5 ? `$${k + j + 1}::jsonb` : `$${k + j + 1}`));
+          params.push(r.tradeDate, r.market, r.symbol, r.close, r.decision, JSON.stringify(r.waitFlags), r.maType, r.score, r.marketStage, r.sectorId, r.assumptionsVersion, r.eventCheck, r.universe, r.typeDays, r.prevType);
+          const k = params.length - 15;
+          const ph = Array.from({ length: 15 }, (_, j) => (j === 5 ? `$${k + j + 1}::jsonb` : `$${k + j + 1}`));
           return `(${ph.join(", ")}, now())`;
         })
         .join(", ");
       await tx.query(
         `INSERT INTO decision_snapshots
-           (trade_date, market, symbol, close, decision, wait_flags, ma_type, score, market_stage, sector_id, assumptions_version, event_check, universe, created_at)
+           (trade_date, market, symbol, close, decision, wait_flags, ma_type, score, market_stage, sector_id, assumptions_version, event_check, universe, type_days, prev_type, created_at)
          VALUES ${values}
          ON CONFLICT (trade_date, market, symbol) DO UPDATE SET
            close = EXCLUDED.close,
@@ -149,6 +155,8 @@ export async function recordDecisions(
            assumptions_version = EXCLUDED.assumptions_version,
            event_check = EXCLUDED.event_check,
            universe = EXCLUDED.universe,
+           type_days = EXCLUDED.type_days,
+           prev_type = EXCLUDED.prev_type,
            created_at = now()`,
         params,
       );
@@ -171,6 +179,8 @@ type DbRow = {
   assumptions_version: string;
   event_check: string | null;
   universe: string | null;
+  type_days: number | null;
+  prev_type: string | null;
   created_at: Date | string;
 };
 
@@ -194,6 +204,8 @@ export async function listDecisionRows(marketId: MarketId): Promise<DecisionRow[
     assumptionsVersion: r.assumptions_version,
     eventCheck: (r.event_check as CoverageStatus | null) ?? null,
     universe: r.universe ?? null,
+    typeDays: r.type_days == null ? null : Number(r.type_days),
+    prevType: (r.prev_type as MaPositionCode | null) ?? null,
     createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at),
   }));
 }

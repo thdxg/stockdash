@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { DECISION_KO, type Decision } from "@/lib/analysis";
 import type { ScreenerItem } from "@/lib/screener-item";
-import type { MaPositionCode } from "@/lib/ma-position";
+import { MA_SHORT, type MaPositionCode } from "@/lib/ma-position";
 import { isKrxCode, primaryLabel, priceDigits, secondaryLabel } from "@/lib/markets";
 import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -23,6 +23,7 @@ type Key =
   | "change1m"
   | "change3m"
   | "position"
+  | "typeDays"
   | "rs60"
   | "rsi"
   | "fromHigh"
@@ -49,6 +50,8 @@ const POSITION_KO: Record<MaPositionCode, string> = {
   ignore: "관심 가질 필요 없음",
   na: "판정 불가",
 };
+/** "Recent" type change for the filter (가정값: a display window, not a rule). */
+const RECENT_TURN_DAYS = 5;
 const DECISION_ORDER: Record<Decision, number> = { review: 0, wait: 1, exclude: 2 };
 
 const value = (s: ScreenerItem, k: Key, sectorRs: Record<string, number | null>): string | number | null => {
@@ -57,6 +60,8 @@ const value = (s: ScreenerItem, k: Key, sectorRs: Record<string, number | null>)
       return s.symbol;
     case "position":
       return -POSITION_ORDER.indexOf(s.position.code);
+    case "typeDays":
+      return s.position.code === "na" ? null : s.typeRun.days;
     case "rs60":
       return s.rs60;
     case "sectorRs":
@@ -77,6 +82,13 @@ const COLS: { key: Key; label: string; title?: string; align?: "right"; hide?: b
   { key: "change1m", label: "20일", align: "right", hide: true },
   { key: "change3m", label: "60일", align: "right", hideSm: true },
   { key: "position", label: "위치", title: "저자의 A~F 위치 유형 (20·60·200일선, 종가 ≥ 이평 = 위)", hideSm: true },
+  {
+    key: "typeDays",
+    label: "유형 지속",
+    title: "현재 A~F 유형이 이어진 확정 거래일 수 (전환일 포함). '+'는 조회 범위(250거래일)보다 길다는 뜻. 지속일수는 관찰이며 매매 규칙이 아님",
+    align: "right",
+    hideSm: true,
+  },
   { key: "rs60", label: "RS60 백분위", title: "유니버스 내 60거래일 수익률 백분위 (모집단 N은 셀 툴팁)", align: "right", hide: true },
   { key: "sectorRs", label: "업종 내 RS", title: "같은 업종(섹터 매핑, 없으면 원 업종) 안 60거래일 수익률 백분위", align: "right", hide: true },
   { key: "rsi", label: "RSI(14)", align: "right", hide: true },
@@ -111,6 +123,7 @@ export function Screener({
   const [decision, setDecision] = useState<Decision | "all">("all");
   const [position, setPosition] = useState<MaPositionCode | "all">("all");
   const [eventsOnly, setEventsOnly] = useState(false);
+  const [recentTurn, setRecentTurn] = useState(false);
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 }>({ key: "decision", dir: -1 });
 
@@ -122,6 +135,7 @@ export function Screener({
       .filter((s) => decision === "all" || s.decision.decision === decision)
       .filter((s) => position === "all" || s.position.code === position)
       .filter((s) => !eventsOnly || eventWeight(s) > 0 || s.events?.risk.some((r) => r.state === "yes"))
+      .filter((s) => !recentTurn || (s.position.code !== "na" && !s.typeRun.capped && s.typeRun.days <= RECENT_TURN_DAYS))
       .filter((s) => !query || s.symbol.toLowerCase().includes(query) || s.name.toLowerCase().includes(query))
       .sort((a, b) => {
         const av = value(a, sort.key, sectorRsPct);
@@ -131,7 +145,7 @@ export function Screener({
         const c = (av < bv ? -1 : av > bv ? 1 : 0) * sort.dir;
         return c || b.score - a.score;
       });
-  }, [stocks, sector, decision, position, eventsOnly, q, sort, onlyPassed, passSet, sectorRsPct]);
+  }, [stocks, sector, decision, position, eventsOnly, recentTurn, q, sort, onlyPassed, passSet, sectorRsPct]);
 
   const selectCls =
     "h-8 rounded-md border border-input bg-transparent px-2 text-base outline-none sm:text-sm focus-visible:ring-2 focus-visible:ring-ring/50";
@@ -200,6 +214,10 @@ export function Screener({
             <input type="checkbox" checked={eventsOnly} onChange={(e) => setEventsOnly(e.target.checked)} />
             이벤트·위험군만
           </label>
+          <label className="flex items-center gap-1.5 text-xs" title="현재 A~F 유형이 최근 몇 거래일 안에 바뀐 종목 (관찰용, 매매 신호 아님)">
+            <input type="checkbox" checked={recentTurn} onChange={(e) => setRecentTurn(e.target.checked)} />
+            최근 {RECENT_TURN_DAYS}일 내 유형 전환
+          </label>
           <span className="ml-auto text-xs text-muted-foreground">{rows.length}개 표시</span>
         </div>
         <div className="max-h-[calc(100dvh-15rem)] min-h-[420px] overflow-auto rounded-md border">
@@ -240,6 +258,18 @@ export function Screener({
                   <TableCell className="hidden text-right md:table-cell"><Delta value={s.change1m} /></TableCell>
                   <TableCell className="hidden text-right sm:table-cell"><Delta value={s.change3m} /></TableCell>
                   <TableCell className="hidden sm:table-cell"><PositionBadge position={s.position} /></TableCell>
+                  <TableCell
+                    className="hidden text-right tabular-nums sm:table-cell"
+                    title={s.typeRun.since ? `${s.typeRun.since}부터${s.typeRun.prev ? ` (이전 ${MA_SHORT[s.typeRun.prev]})` : ""}` : undefined}
+                  >
+                    {s.position.code === "na" ? (
+                      "—"
+                    ) : s.typeRun.days === 1 && s.typeRun.prev ? (
+                      <span className="font-medium text-warning">{MA_SHORT[s.typeRun.prev]}→{MA_SHORT[s.position.code]}</span>
+                    ) : (
+                      `${s.typeRun.days}일${s.typeRun.capped ? "+" : ""}`
+                    )}
+                  </TableCell>
                   <TableCell className="hidden text-right tabular-nums md:table-cell" title={`N=${s.rsN60}`}>
                     {fmtNum(s.rs60, 0)}
                   </TableCell>

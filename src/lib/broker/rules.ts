@@ -14,6 +14,7 @@
 //
 // Nothing here changes chart-layer outputs (A–F, wait flags, decisions).
 
+import { isCovered, isTradingDay, sessionHours } from "../calendar";
 import type { AppliedBudget } from "../risk-budget/bundle";
 import { budgetWarnings } from "../risk-budget/rules";
 import type { BrokerMode, MarketCosts, Plan, Position, Settings } from "../portfolio-types";
@@ -60,10 +61,19 @@ export function kstInstant(ymd: string, minutes: number): Date {
 
 export const isWeekday = (weekday: number) => weekday >= 1 && weekday <= 5;
 
-/** KRX regular session (holidays not modeled: a sync on a holiday just finds nothing new). */
+/** KRX trading day: the holiday calendar where it covers the year, else weekdays. */
+export function isKrxDay(p: KstParts): boolean {
+  return isCovered(p.ymd) ? isTradingDay("kr", p.ymd) : isWeekday(p.weekday);
+}
+
+/** KRX regular session (holiday calendar; 개장 지연·마감 연장 days shift the window by the same minutes). */
 export function inSession(now: Date, a = BROKER_ASSUMED): boolean {
   const p = kst(now);
-  return isWeekday(p.weekday) && p.minutes >= a.sessionOpen && p.minutes < a.sessionClose;
+  if (!isKrxDay(p)) return false;
+  const h = isCovered(p.ymd) ? sessionHours("kr", p.ymd) : null;
+  const openShift = h ? h.open - 9 * 60 : 0;
+  const closeShift = h ? h.close - (15 * 60 + 30) : 0;
+  return p.minutes >= a.sessionOpen + openShift && p.minutes < a.sessionClose + closeShift;
 }
 
 export type SyncKind = "intraday" | "close" | "manual";
@@ -71,7 +81,7 @@ export const SYNC_KIND_KO: Record<SyncKind, string> = { intraday: "장중", clos
 
 /**
  * Which sync is due now, if any. `lastRunAt` = last attempt (ok or not) of any kind,
- * `lastCloseAt` = last attempt of a close sync. Weekdays only.
+ * `lastCloseAt` = last attempt of a close sync. KRX trading days only (holiday calendar).
  */
 export function dueSync(
   now: Date,
@@ -81,7 +91,7 @@ export function dueSync(
 ): SyncKind | null {
   if (last.requestedAt && (!last.lastRunAt || last.requestedAt > last.lastRunAt)) return "manual";
   const p = kst(now);
-  if (!isWeekday(p.weekday)) return null;
+  if (!isKrxDay(p)) return null;
   // A close sync whose time has passed today and that has not run since.
   for (const t of [...a.closeSyncs].reverse()) {
     if (p.minutes < t) continue;
@@ -407,10 +417,10 @@ export function expectedSyncBy(now: Date, a = BROKER_ASSUMED): Date | null {
   const cands: Date[] = [];
   const p = kst(now);
   if (inSession(now, a) && p.minutes - a.sessionOpen >= a.staleIntradayMin) cands.push(new Date(now.getTime() - a.staleIntradayMin * 60_000));
-  // Latest weekday close-sync slot whose grace period has passed (look back up to 7 days).
-  for (let back = 0; back < 7 && cands.length < 2; back++) {
+  // Latest trading-day close-sync slot whose grace period has passed (look back up to 14 days: 설·추석 연휴).
+  for (let back = 0; back < 14 && cands.length < 2; back++) {
     const day = kst(new Date(now.getTime() - back * 86_400_000));
-    if (!isWeekday(day.weekday)) continue;
+    if (!isKrxDay(day)) continue;
     const slots = [...a.closeSyncs].reverse();
     const hit = slots.map((t) => kstInstant(day.ymd, t)).find((at) => at.getTime() + a.closeGraceMin * 60_000 <= now.getTime());
     if (hit) {

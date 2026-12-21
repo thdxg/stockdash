@@ -9,6 +9,7 @@
 // - no same-time basis is available, so the daily close difference is labeled as such;
 // - what we do not know (OI, option OI, IV, theoretical price) is listed, not guessed.
 
+import { isCovered, isTradingDay } from "./calendar";
 import { cacheLife, cacheTag } from "next/cache";
 import { classifyMaPosition, type MaPosition } from "./ma-position";
 import {
@@ -72,9 +73,11 @@ const EXPIRY_LABEL: Record<ExpiryKind, string> = {
   weeklyMon: "코스피200 위클리 옵션 만기 (월)",
 };
 
-/** KRX closures on fixed solar dates (lunar holidays and one-off closures are not included). */
+/** Fallback for years outside the holiday calendar: KRX closures on fixed solar dates only. */
 const FIXED_CLOSURES = ["01-01", "03-01", "05-01", "05-05", "06-06", "08-15", "10-03", "10-09", "12-25", "12-31"];
+/** KRX closed on this date? The holiday calendar (lunar holidays, 대체공휴일, 임시 휴장, 연말 휴장) where it covers the year. */
 const isClosed = (date: string) => {
+  if (isCovered(date)) return !isTradingDay("kr", date);
   const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
   return dow === 0 || dow === 6 || FIXED_CLOSURES.includes(date.slice(5));
 };
@@ -90,8 +93,8 @@ function adjustExpiry(date: string) {
 }
 
 /**
- * Scheduled expiries from `from` for `days` calendar days. Fixed solar-date closures are applied
- * (moved to the previous trading day); lunar holidays and ad-hoc closures are not.
+ * Scheduled expiries from `from` for `days` calendar days. An expiry on a KRX closure (holiday
+ * calendar: lunar holidays and one-off closures included) moves to the previous trading day.
  */
 export function upcomingExpiries(from: string, days = 31): ExpiryEvent[] {
   const raw = scheduledExpiries(from, days);

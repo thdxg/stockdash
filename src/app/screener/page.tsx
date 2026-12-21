@@ -8,6 +8,7 @@ import { AsOf, DataError, PageSkeleton } from "@/components/dashboard/states";
 import { FUNNEL_ASSUMED, funnelRow, parseFunnelParams, percentileAgainst, runFunnel, type FunnelRow } from "@/lib/funnel";
 import { marketForSymbol } from "@/lib/markets";
 import { getAccess } from "@/lib/portfolio-session";
+import { getSettings } from "@/lib/portfolio-store";
 import { personalSymbols } from "@/lib/prices/personal";
 import type { StockAnalysis } from "@/lib/analysis";
 
@@ -67,7 +68,13 @@ async function ScreenerView({ searchParams }: { searchParams: PageProps<"/screen
   const marketId = await getMarketId();
   const snap = await getSnapshot(marketId);
   if (snap.stocks.length === 0) return <DataError snap={snap} />;
-  const { params, changed } = parseFunnelParams(marketId, await searchParams);
+  const q = await searchParams;
+  const access = await getAccess();
+  // The owner's saved cutoffs (settings, per market); the query string overrides them for this view.
+  const saved = access.ok ? await getSettings().then((x) => x.funnel[marketId]).catch(() => ({})) : {};
+  const { params, changed, fromQuery, saved: savedKeys } = parseFunnelParams(marketId, q, saved);
+  const one = (k: string) => (Array.isArray(q[k]) ? q[k]![0] : (q[k] as string | undefined));
+  const notice = one("saveError") ? { ok: false, text: `저장하지 못했습니다: ${one("saveError")}` } : one("saved") ? { ok: true, text: "컷오프를 설정에 저장했습니다." } : one("reset") ? { ok: true, text: "저장한 컷오프를 지우고 가정값으로 되돌렸습니다." } : null;
 
   const universe = new Set(snap.funnel.rows.map((r) => r.symbol));
   const rets = snap.funnel.rows.flatMap((r) => (r.ret != null && !r.staleD && r.bars > 0 ? [r.ret] : []));
@@ -78,7 +85,16 @@ async function ScreenerView({ searchParams }: { searchParams: PageProps<"/screen
   return (
     <div className="space-y-4">
       <AsOf snap={snap} />
-      <FunnelCard result={result} market={marketId} changed={changed} personalCount={personal.rows.length} />
+      <FunnelCard
+        result={result}
+        market={marketId}
+        changed={changed}
+        fromQuery={fromQuery}
+        savedKeys={savedKeys}
+        canSave={access.ok}
+        notice={notice}
+        personalCount={personal.rows.length}
+      />
       <Screener
         stocks={stocks.map(toScreenerItem)}
         sectors={snap.sectors.map((s) => ({ id: s.id, name: s.name }))}

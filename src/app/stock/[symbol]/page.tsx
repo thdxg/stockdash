@@ -8,6 +8,8 @@ import { SCORE_MAX, type ScoreParts } from "@/lib/analysis";
 import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
 import { DecisionCard } from "@/components/analysis/decision-card";
 import { EventCard } from "@/components/analysis/event-card";
+import { TypeHistoryCard } from "@/components/analysis/type-history-card";
+import { durationLabel } from "@/lib/ma-position";
 import { EventBadges } from "@/components/analysis/event-badges";
 import { WatchToggle } from "@/components/analysis/watch-toggle";
 import { PositionCalculator } from "@/components/portfolio/position-calculator";
@@ -115,6 +117,11 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
           <div className="flex items-center gap-3">
             <h1 className={isKrxCode(a.symbol) ? "text-2xl font-semibold tracking-tight" : "font-mono text-2xl font-semibold tracking-tight"}>{primaryLabel(a)}</h1>
             <PositionBadge position={a.position} className="text-sm" />
+            {a.position.code !== "na" && (
+              <span className="text-xs text-muted-foreground" title="현재 A~F 유형이 이어진 확정 거래일 수 (관찰, 매매 규칙 아님)">
+                {durationLabel(a.typeHistory)}
+              </span>
+            )}
             <DecisionBadge decision={a.decision.decision} marketOverride={a.decision.marketOverride} className="text-sm" />
             <WatchToggle symbol={a.symbol} name={a.name} />
           </div>
@@ -171,6 +178,10 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
       )}
 
       <EventCard detail={detail} />
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <TypeHistoryCard h={a.typeHistory} />
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">

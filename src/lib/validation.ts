@@ -175,3 +175,37 @@ export function versionSpans(rows: Pick<DecisionRow, "assumptionsVersion" | "tra
     return { version, first: dates[0], last: dates.at(-1)!, days: dates.length, rows: n, perDay: n / dates.length, universes: Array.from(g.universes) };
   }).sort((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : 0));
 }
+
+// ---------------------------------------------------------------- A–F transitions (ch13)
+
+/**
+ * The A–F transition each record starts, keyed "B→A", or null when the record is not a
+ * transition day. Rows from schema v12 carry it (type_days = 1, prev_type); older rows are
+ * compared with the same symbol's previous record when that record is the market's
+ * previous recorded trade date (a gap in the records gives no transition rather than a guess).
+ */
+export function transitionKeys(rows: Pick<DecisionRow, "symbol" | "tradeDate" | "maType" | "typeDays" | "prevType">[]): Map<string, string | null> {
+  const key = (r: { symbol: string; tradeDate: string }) => `${r.tradeDate}|${r.symbol}`;
+  const out = new Map<string, string | null>();
+  const dates = Array.from(new Set(rows.map((r) => r.tradeDate))).sort();
+  const prevDate = new Map(dates.map((d, i) => [d, i > 0 ? dates[i - 1] : null]));
+  const bySym = new Map<string, Map<string, (typeof rows)[number]>>();
+  for (const r of rows) (bySym.get(r.symbol) ?? bySym.set(r.symbol, new Map()).get(r.symbol)!).set(r.tradeDate, r);
+  for (const r of rows) {
+    if (r.maType === "na") {
+      out.set(key(r), null);
+      continue;
+    }
+    if (r.typeDays != null) {
+      out.set(key(r), r.typeDays === 1 && r.prevType && r.prevType !== "na" ? `${r.prevType}→${r.maType}` : null);
+      continue;
+    }
+    const pd = prevDate.get(r.tradeDate);
+    const prev = pd ? bySym.get(r.symbol)?.get(pd) : undefined;
+    out.set(key(r), prev && prev.maType !== "na" && prev.maType !== r.maType ? `${prev.maType}→${r.maType}` : null);
+  }
+  return out;
+}
+
+/** Ordering of transition groups: improving toward A first, then the rest alphabetically. */
+export const TRANSITION_ORDER = ["B→A", "C→A", "E→A", "D→B", "F→E", "A→B", "A→C", "B→D", "D→F", "C→D"];

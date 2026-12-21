@@ -1,7 +1,7 @@
 // Checks for the after-the-fact validation math (src/lib/validation.ts).
 // Run: npx tsx scripts/check-validation.ts
 import assert from "node:assert/strict";
-import { forwardReturn, groupStats, median, observe, type DailySeries } from "../src/lib/validation";
+import { forwardReturn, groupStats, median, observe, transitionKeys, type DailySeries } from "../src/lib/validation";
 import type { DecisionRow } from "../src/lib/decision-log";
 
 const near = (a: number | null, b: number, eps = 1e-9) => assert.ok(a != null && Math.abs(a - b) < eps, `${a} ≉ ${b}`);
@@ -47,6 +47,8 @@ const row = (symbol: string, tradeDate: string, flags: DecisionRow["waitFlags"])
   assumptionsVersion: "가정값 v2",
   eventCheck: null,
   universe: null,
+  typeDays: null,
+  prevType: null,
 });
 const obs = observe(
   [row("X", dates[0], ["extended", "weakRS"]), row("X", dates[1], ["extended"]), row("X", dates[8], [])],
@@ -60,5 +62,31 @@ assert.equal(g[1].byHorizon[5].n, 2);
 assert.equal(g[2].byHorizon[5].n, 0);
 assert.equal(g[2].byHorizon[5].pending, 1);
 assert.equal(g[2].byHorizon[5].meanRet, null);
+
+// A–F transitions (ch13): v12 rows carry type_days/prev_type; older rows compare consecutive records.
+{
+  const t = (symbol: string, tradeDate: string, maType: DecisionRow["maType"], typeDays: number | null = null, prevType: DecisionRow["prevType"] = null) => ({
+    symbol,
+    tradeDate,
+    maType,
+    typeDays,
+    prevType,
+  });
+  const keys = transitionKeys([
+    t("X", "2026-12-01", "B"),
+    t("X", "2026-12-02", "A"), // older rows: B→A from the previous record
+    t("X", "2026-12-03", "A"),
+    t("Y", "2026-12-01", "C"),
+    t("Y", "2026-12-03", "A"), // gap in Y's records on 12-02: no guess
+    t("Z", "2026-12-03", "D", 1, "B"), // v12 row
+    t("W", "2026-12-03", "A", 7, "B"), // v12 row, not a transition day
+  ]);
+  assert.equal(keys.get("2026-12-02|X"), "B→A");
+  assert.equal(keys.get("2026-12-03|X"), null);
+  assert.equal(keys.get("2026-12-03|Y"), null);
+  assert.equal(keys.get("2026-12-03|Z"), "B→D");
+  assert.equal(keys.get("2026-12-03|W"), null);
+  console.log("ok - transitionKeys: v12 columns, consecutive records, gaps not guessed");
+}
 
 console.log("validation checks passed");

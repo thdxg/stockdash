@@ -141,7 +141,7 @@ export function EventCard({ detail }: { detail: StockDetail }) {
           <p className="text-[11px] text-muted-foreground">
             실적·유상증자·CB/BW·최대주주 변경·주식담보가 확정 종가 기준 ±{ASSUMED.eventWindowDays}거래일 안이면 관망, 거래정지·관리종목·투자위험은 배제,
             투자경고는 관망. ATR% 유니버스 {ASSUMED.highAtrPercentile}백분위 이상 + {ASSUMED.eventWarnDays}거래일 안 예정 이벤트면 경고. 모두
-            가정값·미검증 ({detail.assumptions}). 휴장일은 반영하지 않습니다.
+            가정값·미검증 ({detail.assumptions}). 앞으로의 거래일 수는 휴장일 달력 기준입니다.
           </p>
           <div className="flex flex-wrap gap-2 border-t pt-2">
             {ev.links.map((l) => (

@@ -8,6 +8,8 @@
 //   chart endpoint (free, no key, unofficial).
 // Both return the same `History` shape; nothing else depends on the provider.
 
+import { isMarketOpen, localParts as calLocalParts, type CalMarket } from "./calendar";
+
 export type Bar = {
   t: number; // unix seconds
   o: number;
@@ -35,12 +37,12 @@ export type History = {
 
 // ------------------------------------------------------------ sessions
 
-type Session = { tz: string; open: number; close: number }; // minutes after local midnight
+type Session = { tz: string; open: number; close: number; market: CalMarket }; // regular hours, minutes after local midnight
 
-/** Regular sessions. Holidays are not modeled: on a holiday there is no bar for today. */
+/** Regular sessions. Holidays, early closes and late opens come from the calendar (src/lib/calendar). */
 const SESSIONS = {
-  us: { tz: "America/New_York", open: 9 * 60 + 30, close: 16 * 60 },
-  kr: { tz: "Asia/Seoul", open: 9 * 60, close: 15 * 60 + 30 },
+  us: { tz: "America/New_York", open: 9 * 60 + 30, close: 16 * 60, market: "us" },
+  kr: { tz: "Asia/Seoul", open: 9 * 60, close: 15 * 60 + 30, market: "kr" },
 } satisfies Record<string, Session>;
 
 /** Which regular session a Yahoo symbol trades in; null for 24h instruments (FX, crypto, futures). */
@@ -50,30 +52,9 @@ export function sessionFor(symbol: string): Session | null {
   return SESSIONS.us;
 }
 
-function localParts(date: Date, tz: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  return {
-    day: `${get("year")}-${get("month")}-${get("day")}`,
-    weekday: get("weekday"),
-    minutes: Number(get("hour")) * 60 + Number(get("minute")),
-  };
-}
-
-/** Is the regular session open at `now`? (Weekdays only; holidays not modeled.) */
+/** Is the session open at `now`? Holidays, early closes and late opens applied (exchange calendar). */
 export function isSessionOpen(session: Session, now = new Date()): boolean {
-  const p = localParts(now, session.tz);
-  if (p.weekday === "Sat" || p.weekday === "Sun") return false;
-  return p.minutes >= session.open && p.minutes < session.close;
+  return isMarketOpen(session.market, now);
 }
 
 /** Last bar is provisional when the session is open and the bar belongs to today. */
@@ -81,7 +62,7 @@ export function isProvisional(symbol: string, bars: Bar[], now = new Date()): bo
   const session = sessionFor(symbol);
   const last = bars.at(-1);
   if (!session || !last || !isSessionOpen(session, now)) return false;
-  return localParts(new Date(last.t * 1000), session.tz).day === localParts(now, session.tz).day;
+  return calLocalParts(new Date(last.t * 1000), session.tz).day === calLocalParts(now, session.tz).day;
 }
 
 /** Bars with a provisional intraday bar removed: what signals are computed on. */

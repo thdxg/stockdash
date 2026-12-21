@@ -4,6 +4,7 @@
 
 import { brokerAlerts } from "../src/lib/alerts/broker-alerts";
 import {
+  inSession,
   codeOf,
   dueSync,
   expectedSyncBy,
@@ -58,7 +59,10 @@ eq(dueSync(at("2026-12-26", "10:00"), { lastRunAt: at(mon, "18:20"), lastCloseAt
 // stale detection
 eq(expectedSyncBy(at(mon, "10:00"))?.toISOString(), at(mon, "09:30").toISOString(), "10:00 in session: a success after 09:30 expected");
 eq(expectedSyncBy(at(mon, "09:10"))?.toISOString(), at("2026-12-18", "18:15").toISOString(), "09:10 Monday: last Friday's 18:15 close sync expected");
-eq(expectedSyncBy(at("2026-12-27", "12:00"))?.toISOString(), at("2026-12-25", "18:15").toISOString(), "Sunday: Friday's close sync (holidays not modeled)");
+eq(expectedSyncBy(at("2026-12-27", "12:00"))?.toISOString(), at("2026-12-24", "18:15").toISOString(), "Sunday after Christmas (KRX holiday): Thursday's close sync");
+eq(dueSync(at("2026-12-25", "10:00"), { lastRunAt: null, lastCloseAt: null }), null, "KRX holiday (성탄절): nothing due");
+eq(inSession(at("2026-11-19", "16:00")), true, "수능일: session runs to 16:30");
+eq(inSession(at("2026-11-19", "09:30")), false, "수능일: opens at 10:00");
 eq(syncHealth({ lastOkAt: at(mon, "09:50"), lastRunAt: at(mon, "09:50"), lastRunOk: true, heartbeatAt: at(mon, "09:59") }, at(mon, "10:00")).status, "ok", "recent success: ok");
 const stale = syncHealth({ lastOkAt: at(mon, "09:20"), lastRunAt: at(mon, "09:50"), lastRunOk: false, heartbeatAt: at(mon, "09:59") }, at(mon, "10:00"));
 eq(stale.status, "stale", "no success for 40 min in session: stale");

@@ -60,39 +60,89 @@ export function defaultFunnelParams(market: MarketId): FunnelParams {
 
 const TYPES: MaPositionCode[] = ["A", "B", "C", "D", "E", "F", "watch", "ignore", "na"];
 
-/** Overrides from a query string; invalid values keep the default. */
-export function parseFunnelParams(market: MarketId, q: Record<string, string | string[] | undefined>): { params: FunnelParams; changed: string[] } {
-  const p = defaultFunnelParams(market);
-  const changed: string[] = [];
+/** Valid range per numeric cutoff (query string and saved settings). */
+const RANGES: Record<Exclude<keyof FunnelParams, "allowedTypes">, [number, number]> = {
+  minBars: [0, 1000],
+  minMarketRsPct: [0, 100],
+  minTradingValue: [0, 1e13],
+  minValueRatio: [0, 10],
+  minSectorRsPct: [0, 100],
+  maxAtrPct: [0, 100],
+  maxStopPct: [0, 100],
+};
+export const FUNNEL_LABEL: Record<keyof FunnelParams, string> = {
+  minBars: "최소 확정 일봉",
+  minMarketRsPct: "시장 내 RS 백분위 ≥",
+  minTradingValue: "거래대금 20일 중앙값 ≥",
+  minValueRatio: "거래대금 5일 평균 ÷ 20일 중앙값 ≥",
+  minSectorRsPct: "업종 내 RS 백분위 ≥",
+  allowedTypes: "허용 위치 유형",
+  maxAtrPct: "ATR% ≤",
+  maxStopPct: "손절 후보까지 거리(%) ≤",
+};
+export const FUNNEL_NUMERIC_KEYS = Object.keys(RANGES) as (keyof typeof RANGES)[];
+
+/** Cutoffs the owner saved for one market (settings): only the keys that differ from the 가정값. */
+export type FunnelOverrides = Partial<FunnelParams>;
+
+/** Sanitize stored/posted overrides: drop invalid values and values equal to the default. */
+export function cleanFunnelOverrides(market: MarketId, raw: unknown): FunnelOverrides {
+  const d = defaultFunnelParams(market);
+  const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const out: FunnelOverrides = {};
+  for (const k of FUNNEL_NUMERIC_KEYS) {
+    const v = o[k];
+    const [min, max] = RANGES[k];
+    if (typeof v === "number" && Number.isFinite(v) && v >= min && v <= max && v !== d[k]) out[k] = v;
+  }
+  if (Array.isArray(o.allowedTypes)) {
+    const list = o.allowedTypes.filter((t): t is MaPositionCode => TYPES.includes(t as MaPositionCode));
+    if (list.length && list.join(",") !== d.allowedTypes.join(",")) out.allowedTypes = list;
+  }
+  return out;
+}
+
+/**
+ * Cutoffs for one view: the 가정값, then the owner's saved settings (`saved`), then any
+ * query-string values (this view only). `changed` = keys that differ from the 가정값,
+ * `fromQuery` = keys the query string set.
+ */
+export function parseFunnelParams(
+  market: MarketId,
+  q: Record<string, string | string[] | undefined>,
+  saved: FunnelOverrides = {},
+): { params: FunnelParams; changed: string[]; fromQuery: string[]; saved: string[] } {
+  const d = defaultFunnelParams(market);
+  const p: FunnelParams = { ...d, ...cleanFunnelOverrides(market, saved) };
+  const savedKeys = Object.keys(cleanFunnelOverrides(market, saved));
+  const fromQuery: string[] = [];
   const one = (k: string) => {
     const v = q[k];
     return Array.isArray(v) ? v[0] : v;
   };
-  const numKey = (k: keyof FunnelParams, min: number, max: number) => {
+  for (const k of FUNNEL_NUMERIC_KEYS) {
     const raw = one(k);
-    if (raw == null || raw === "") return;
+    if (raw == null || raw === "") continue;
     const n = Number(raw);
+    const [min, max] = RANGES[k];
     if (Number.isFinite(n) && n >= min && n <= max && n !== p[k]) {
-      (p[k] as number) = n;
-      changed.push(k);
+      p[k] = n;
+      fromQuery.push(k);
     }
-  };
-  numKey("minBars", 0, 1000);
-  numKey("minMarketRsPct", 0, 100);
-  numKey("minTradingValue", 0, 1e13);
-  numKey("minValueRatio", 0, 10);
-  numKey("minSectorRsPct", 0, 100);
-  numKey("maxAtrPct", 0, 100);
-  numKey("maxStopPct", 0, 100);
+  }
   const types = one("allowedTypes");
   if (types) {
     const list = types.split(",").filter((t): t is MaPositionCode => TYPES.includes(t as MaPositionCode));
     if (list.length && list.join(",") !== p.allowedTypes.join(",")) {
       p.allowedTypes = list;
-      changed.push("allowedTypes");
+      fromQuery.push("allowedTypes");
     }
   }
-  return { params: p, changed };
+  const changed = [
+    ...FUNNEL_NUMERIC_KEYS.filter((k) => p[k] !== d[k]),
+    ...(p.allowedTypes.join(",") !== d.allowedTypes.join(",") ? ["allowedTypes"] : []),
+  ];
+  return { params: p, changed, fromQuery, saved: savedKeys };
 }
 
 /** One universe stock as the funnel sees it (built by the snapshot). */

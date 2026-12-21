@@ -11,10 +11,11 @@ import { tone } from "@/components/portfolio/fmt";
 import { PrivateGate } from "@/components/portfolio/private-gate";
 import { DECISION_KO, STAGE_KO, WAIT_FLAG_KO, type MarketStage, type WaitFlagId } from "@/lib/analysis";
 import { listDecisionRows } from "@/lib/decision-log";
+import { MA_SHORT, type MaPositionCode } from "@/lib/ma-position";
 import { getMarketId } from "@/lib/market-pref";
 import { MARKETS, benchmarkFor } from "@/lib/markets";
 import { getSettings } from "@/lib/portfolio-store";
-import { HORIZONS, groupStats, observe, versionSpans, type DailySeries, type GroupStats, type Horizon, type VersionSpan } from "@/lib/validation";
+import { HORIZONS, TRANSITION_ORDER, groupStats, observe, transitionKeys, versionSpans, type DailySeries, type GroupStats, type Horizon, type VersionSpan } from "@/lib/validation";
 import { getDailySeries, getDailySeriesMany } from "@/lib/validation-data";
 import { listBudgetRows } from "@/lib/risk-budget/log";
 import { budgetGroups, observeBudgets, type BudgetGroup } from "@/lib/risk-budget/validation";
@@ -92,6 +93,11 @@ async function Validation() {
   const waitObs = obs.filter((o) => o.row.decision === "wait");
   const byFlag = groupStats(waitObs, (r) => r.waitFlags, FLAG_ORDER);
   const byMa = groupStats(obs, (r) => [r.maType], MA_ORDER);
+  const turns = transitionKeys(rows);
+  const byTurn = groupStats(obs, (r) => {
+    const k = turns.get(`${r.tradeDate}|${r.symbol}`);
+    return k ? [k] : [];
+  }, TRANSITION_ORDER);
   const byStage = groupStats(obs, (r) => [r.marketStage ?? "none"], STAGE_ORDER);
   const byVersion = groupStats(obs, (r) => [r.assumptionsVersion]);
   const byEventCheck = groupStats(obs, (r) => [r.eventCheck ?? "none"], ["checked", "partial", "unknown", "none"]);
@@ -100,6 +106,7 @@ async function Validation() {
 
   const decisionLabel = (k: string) => (k === "all" ? "전체" : DECISION_KO[k as keyof typeof DECISION_KO] ?? k);
   const flagLabel = (k: string) => WAIT_FLAG_KO[k as WaitFlagId] ?? k;
+  const maShort = (k: string) => MA_SHORT[k as MaPositionCode] ?? k;
   const maLabel = (k: string) => (MA_KO[k] ? MA_KO[k] : `${k}유형`);
   const stageLabel = (k: string) => (k === "none" ? "단계 없음" : STAGE_KO[k as MarketStage] ?? k);
 
@@ -151,6 +158,14 @@ async function Validation() {
               minN={minN}
             />
             <GroupTable title="A~F 위치 유형별" description="20·60·200일선 위치 (관찰 분류이며 매수 신호가 아님)" h={h} groups={byMa} label={maLabel} minN={minN} />
+            <GroupTable
+              title="A~F 유형 전환 시점별"
+              description="유형이 바뀐 첫 확정 거래일(전환일)의 기록만 모아 이후 성과를 봅니다 (제13장). v12 이전 기록은 같은 종목의 직전 기록일과 비교하고, 기록이 빠진 날은 전환으로 추정하지 않습니다. 전환은 관찰이며 매매 신호가 아닙니다."
+              h={h}
+              groups={byTurn}
+              label={(k) => k.split("→").map(maShort).join(" → ")}
+              minN={minN}
+            />
             <GroupTable title="시장 단계별" description="종목이 속한 지수의 기록일 시장 단계 (제29장: 국면별로 나눠 봅니다)" h={h} groups={byStage} label={stageLabel} minN={minN} />
             <GroupTable title="가정값 버전별" description="규칙을 바꾸면 새 버전 = 새 가설. 버전끼리 섞어 평가하지 않습니다." h={h} groups={byVersion} label={(k) => k} minN={minN} />
             <GroupTable

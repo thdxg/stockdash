@@ -18,6 +18,7 @@ import { getHistoryCached, getQuotes } from "../portfolio-market";
 import { getSettings, listPlans, listPositions, listWatch, today } from "../portfolio-store";
 import type { AccountId, Position } from "../portfolio-types";
 import { expectedSessionDate } from "../prices";
+import { isCovered } from "../calendar";
 import { loadStates } from "../prices/store";
 import { loadBudgetBundle } from "../risk-budget/account";
 import type { BudgetLevel } from "../risk-budget/rules";
@@ -279,7 +280,7 @@ async function pricesSection(now: Date): Promise<Alert[]> {
       if (st.lastD < expectedD) behind++;
       if (!latestD || st.lastD > latestD) latestD = st.lastD;
     }
-    out.push(...priceStoreAlerts({ market: m, expectedD, members: symbols.length, stored, behind, latestD }));
+    out.push(...priceStoreAlerts({ market: m, expectedD, members: symbols.length, stored, behind, latestD, covered: isCovered(expectedD) }));
   }
   return out;
 }
@@ -294,9 +295,10 @@ async function decisionsSection(now: Date): Promise<Alert[]> {
     ]);
     const expected = expectedSessionDate(m, new Date(now.getTime() - ALERT_ASSUMED.recordGraceMin * 60_000));
     const storeD = store[0]?.d ? String(store[0].d) : null;
-    // A trade date counts as due only once the store has it: holidays produce no bar, so no alarm.
-    const dueD = storeD ? (storeD < expected ? storeD : expected) : expected;
-    out.push(...decisionRecordAlerts({ market: m, dueD, lastRecorded: rec[0]?.d ? String(rec[0].d) : null }));
+    // The calendar says which session is due (holidays and early closes applied). Outside its
+    // years a trade date counts as due only once the store has it (no bar on a holiday, no alarm).
+    const dueD = isCovered(expected) ? expected : storeD ? (storeD < expected ? storeD : expected) : expected;
+    out.push(...decisionRecordAlerts({ market: m, dueD, lastRecorded: rec[0]?.d ? String(rec[0].d) : null, storeD }));
   }
   return out;
 }

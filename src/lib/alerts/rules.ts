@@ -408,6 +408,8 @@ export function envAlerts(env: Record<string, string | undefined>): Alert[] {
 }
 
 export type PriceStoreState = {
+  /** Is expectedD inside the holiday calendar's years? (false: holidays unknown) */
+  covered?: boolean;
   market: "kr" | "us";
   /** Trading date whose close should be stored by now (after the grace period). */
   expectedD: string;
@@ -459,7 +461,11 @@ export function priceStoreAlerts(s: PriceStoreState, a = ALERT_ASSUMED): Alert[]
       title: `${m} 가격 저장소 지연: ${s.expectedD} 종가 미수집 ${s.behind}/${s.stored}종목`,
       details: [
         `최근 저장일 ${s.latestD ?? "없음"}`,
-        all ? "전 종목이 같은 날 빠짐: 휴장일이면 무시, 아니면 가격 수집 크론을 확인하세요 (휴장일은 모델링하지 않음)." : "일부 종목만 빠짐: 다음 수집 배치가 이어받습니다. 계속되면 실패 종목을 확인하세요.",
+        all
+          ? s.covered === false
+            ? "전 종목이 같은 날 빠짐: 휴장일 달력 범위 밖 연도라 휴장일을 모릅니다. 휴장일이면 무시, 아니면 가격 수집 크론을 확인하세요."
+            : "전 종목이 같은 날 빠짐: 휴장일 달력상 거래일입니다. 가격 수집 크론(/api/cron/prices)과 데이터 제공처를 확인하세요 (임시 휴장이면 달력 파일에 추가)."
+          : "일부 종목만 빠짐: 다음 수집 배치가 이어받습니다. 계속되면 실패 종목을 확인하세요.",
       ],
     });
   }
@@ -469,9 +475,10 @@ export function priceStoreAlerts(s: PriceStoreState, a = ALERT_ASSUMED): Alert[]
 /**
  * Decision record missing: the latest recorded trade date is older than the latest
  * confirmed date the price store has (and the grace after the record cron has passed).
- * Using the store's date avoids false alarms on holidays (no new bar, nothing to record).
+ * The due date is the exchange calendar's last closed session; outside the calendar's
+ * years it falls back to the store's latest date (no new bar on a holiday, no alarm).
  */
-export function decisionRecordAlerts(s: { market: "kr" | "us"; dueD: string | null; lastRecorded: string | null }): Alert[] {
+export function decisionRecordAlerts(s: { market: "kr" | "us"; dueD: string | null; lastRecorded: string | null; storeD?: string | null }): Alert[] {
   if (!s.dueD || (s.lastRecorded != null && s.lastRecorded >= s.dueD)) return [];
   const m = MARKET_KO[s.market];
   return [
@@ -483,7 +490,10 @@ export function decisionRecordAlerts(s: { market: "kr" | "us"; dueD: string | nu
       severity: "warning",
       state: "missing",
       title: `${m} 판정 기록 누락: ${s.dueD} 확정 거래일 미기록`,
-      details: [`마지막 기록 ${s.lastRecorded ?? "없음"} · /api/cron/record-decisions?market=${s.market} 를 확인하세요 (검증 표본이 빠집니다).`],
+      details: [
+        `마지막 기록 ${s.lastRecorded ?? "없음"} · /api/cron/record-decisions?market=${s.market} 를 확인하세요 (검증 표본이 빠집니다).`,
+        ...(s.storeD !== undefined && (s.storeD == null || s.storeD < s.dueD) ? [`가격 저장소에도 ${s.dueD} 종가가 아직 없습니다 (최근 ${s.storeD ?? "없음"}): 가격 수집부터 확인하세요.`] : []),
+      ],
       version: ALERTS_ASSUMPTIONS_VERSION,
     },
   ];

@@ -13,7 +13,7 @@
 import type { Bar, History } from "./market-data";
 import { atr, change, macd, mean, median, rsi, smaSeries, smaSlope, volatility } from "./indicators";
 import { SWING_ASSUMED, trendStructure, type TrendState } from "./swing";
-import { classifyMaPosition, type MaPosition, type MaPositionCode } from "./ma-position";
+import { classifyMaPosition, maTypeHistory, type MaPosition, type MaPositionCode, type MaTypeHistory } from "./ma-position";
 import { nearEvents, offsetLabel, upcomingEvents, type NearEvent } from "./events/classify";
 import { EVENT_KIND_KO, type AlertLevel, type CoverageStatus, type RiskTag, type StockEvents } from "./events/types";
 
@@ -119,6 +119,8 @@ export type Metrics = {
   slope60: number | null;
   slope200: number | null;
   position: MaPosition;
+  /** Days in the current A–F type and recent transitions (ch13), confirmed closes. */
+  typeHistory: MaTypeHistory;
   dist20: number | null; // 이격률: close / SMA20 − 1
   dist60: number | null;
   dist200: number | null;
@@ -309,6 +311,11 @@ const pp = (x: number, d = 1) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(d)}%p`
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 const lerp = (x: number, x0: number, x1: number, max: number) => clamp(((x - x0) / (x1 - x0)) * max, 0, max);
 
+const DATE_FMT = {
+  kr: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }),
+  us: new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }),
+};
+
 /** Bars without a provisional intraday bar. */
 function confirmed(h: History): Bar[] {
   return h.provisional ? h.bars.slice(0, -1) : h.bars;
@@ -416,6 +423,11 @@ export function computeMetrics(h: History, bench?: History, sectorEtf?: History)
   const price = h.bars[h.bars.length - 1].c;
 
   const position = classifyMaPosition(closes);
+  const fmt = DATE_FMT[h.currency === "KRW" ? "kr" : "us"];
+  const typeHistory = maTypeHistory(
+    closes,
+    all.map((b, i) => (i >= n - 260 ? fmt.format(new Date(b.t * 1000)) : "")),
+  );
   const { sma20, sma60, sma200 } = position;
   const dist = (s: number | null) => (s ? close / s - 1 : null);
   const m = macd(closes);
@@ -507,6 +519,7 @@ export function computeMetrics(h: History, bench?: History, sectorEtf?: History)
     slope60: base.slope60,
     slope200: slope(200),
     position,
+    typeHistory,
     dist20: base.dist20,
     dist60: base.dist60,
     dist200: dist(sma200),
@@ -923,8 +936,8 @@ export function summarizeEvents(h: History, ev: StockEvents): EventSummary {
   return {
     coverage: ev.coverage.status,
     note: ev.coverage.note,
-    near: nearEvents(ev.events, dates, ASSUMED.eventWindowDays),
-    upcoming: last ? upcomingEvents(ev.events, last, ASSUMED.eventWarnDays) : [],
+    near: nearEvents(ev.events, dates, ASSUMED.eventWindowDays, h.currency === "KRW" ? "kr" : "us"),
+    upcoming: last ? upcomingEvents(ev.events, last, ASSUMED.eventWarnDays, h.currency === "KRW" ? "kr" : "us") : [],
     risk: ev.risk,
   };
 }

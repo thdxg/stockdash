@@ -2,6 +2,7 @@
 // of disclosure titles, KRX risk-group tags, links and the trading-day window.
 // Checked by scripts/check-events.ts.
 
+import { isCovered, tradingDaysBetween, type CalMarket } from "../calendar";
 import {
   MAJOR_KINDS,
   RISK_TAG_KO,
@@ -53,8 +54,12 @@ export function addDays(date: string, days: number): string {
   return new Date(t).toISOString().slice(0, 10);
 }
 
-/** Weekdays in (from, to]; holidays are not modeled (same as the rest of the app). */
-export function weekdaysBetween(from: string, to: string): number {
+/**
+ * Trading days in (from, to]: the exchange holiday calendar when `market` is given and the
+ * years are covered, else weekdays.
+ */
+export function weekdaysBetween(from: string, to: string, market?: CalMarket): number {
+  if (market && isCovered(from) && isCovered(to)) return tradingDaysBetween(market, from, to);
   let n = 0;
   for (let d = addDays(from, 1); d <= to; d = addDays(d, 1)) {
     const wd = new Date(`${d}T00:00:00Z`).getUTCDay();
@@ -74,17 +79,17 @@ export type NearEvent = StockEvent & {
 /**
  * Major events within `days` trading days of the last confirmed close (ch25 #9).
  * Past: fewer than `days` confirmed closes since the event. Ahead: at most `days`
- * weekdays after the last confirmed close.
+ * trading days (holiday calendar) after the last confirmed close.
  * @param closeDates confirmed bar dates, ascending (YYYY-MM-DD, market time zone)
  */
-export function nearEvents(events: StockEvent[], closeDates: string[], days: number): NearEvent[] {
+export function nearEvents(events: StockEvent[], closeDates: string[], days: number, market?: CalMarket): NearEvent[] {
   const last = closeDates[closeDates.length - 1];
   if (!last) return [];
   const out: NearEvent[] = [];
   for (const e of events) {
     if (!isMajor(e.kind)) continue;
     if (e.date > last) {
-      const ahead = weekdaysBetween(last, e.date);
+      const ahead = weekdaysBetween(last, e.date, market);
       if (ahead <= days) out.push({ ...e, offset: ahead });
     } else {
       const after = closeDates.filter((d) => d > e.date).length;
@@ -95,10 +100,10 @@ export function nearEvents(events: StockEvent[], closeDates: string[], days: num
 }
 
 /** Scheduled/major events from the last confirmed close up to `days` weekdays ahead. */
-export function upcomingEvents(events: StockEvent[], lastClose: string, days: number): NearEvent[] {
+export function upcomingEvents(events: StockEvent[], lastClose: string, days: number, market?: CalMarket): NearEvent[] {
   return events
     .filter((e) => isMajor(e.kind) && e.date > lastClose)
-    .map((e) => ({ ...e, offset: weekdaysBetween(lastClose, e.date) }))
+    .map((e) => ({ ...e, offset: weekdaysBetween(lastClose, e.date, market) }))
     .filter((e) => e.offset <= days)
     .sort((a, b) => a.offset - b.offset);
 }

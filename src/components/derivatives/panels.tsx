@@ -444,7 +444,7 @@ export function ExpiryCard({ snap }: { snap: DerivativesSnapshot }) {
   return (
     <Card>
       <CardHeader>
-        <CardDescription>향후 31일 예정 만기 (음력 명절·임시 휴장 미반영)</CardDescription>
+        <CardDescription>향후 31일 예정 만기 (휴장일 달력 반영)</CardDescription>
         <CardTitle className="flex items-center gap-2 text-base">
           <CalendarClock className="size-4" aria-hidden />
           선물·옵션 만기 캘린더
@@ -465,8 +465,8 @@ export function ExpiryCard({ snap }: { snap: DerivativesSnapshot }) {
         </ul>
         <p className="text-xs text-muted-foreground">
           만기일은 방향 신호가 아니라 체결·유동성 위험이 커질 수 있는 날입니다. 동시만기에는 롤오버·바스켓 조정·베이시스 수렴이 겹칠 수
-          있어 동시호가 체결가가 계획과 달라질 수 있습니다. 월물은 둘째 주 목요일, 위클리는 매주 월·목 기준이며 양력 고정 휴장일은 직전 거래일로 당겼습니다. 음력 명절·임시
-          휴장은 거래소 공지를 확인하세요.
+          있어 동시호가 체결가가 계획과 달라질 수 있습니다. 월물은 둘째 주 목요일, 위클리는 매주 월·목 기준이며 휴장일(음력 명절·대체공휴일·임시 휴장·연말 휴장 포함, 휴장일 달력
+          기준)에 걸리면 직전 거래일로 당겼습니다. 달력에 없는 임시 휴장은 거래소 공지를 확인하세요.
         </p>
       </CardContent>
     </Card>

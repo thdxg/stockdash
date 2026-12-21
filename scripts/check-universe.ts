@@ -10,7 +10,8 @@ import type { KrListItem, UsListItem } from "../src/lib/stock-universe/sources";
 import { detectRevision, expectedSessionDate, plan } from "../src/lib/prices/ingest";
 import type { SymbolState } from "../src/lib/prices/store";
 import { createLimiter } from "../src/lib/prices/throttle";
-import { defaultFunnelParams, parseFunnelParams, percentileAgainst, runFunnel, type FunnelRow } from "../src/lib/funnel";
+import { mergeSettings } from "../src/lib/portfolio-types";
+import { cleanFunnelOverrides, defaultFunnelParams, parseFunnelParams, percentileAgainst, runFunnel, type FunnelRow } from "../src/lib/funnel";
 import { versionSpans } from "../src/lib/validation";
 
 let n = 0;
@@ -224,6 +225,19 @@ assert.ok(!removed("marketRs").length || !f2.stages.find((s) => s.id === "market
 assert.ok(f2.survivors.includes("TYPE_C"));
 assert.equal(defaultFunnelParams("kr").minTradingValue, 3_000_000_000);
 ok("parseFunnelParams: query overrides are applied and reported, invalid ones ignored");
+
+// Saved settings (settings.funnel) sit between the 가정값 and the query string.
+const savedKr = cleanFunnelOverrides("kr", { minTradingValue: 10_000_000_000, minValueRatio: 0.7, maxAtrPct: -1, allowedTypes: ["A"] });
+assert.deepEqual(savedKr, { minTradingValue: 10_000_000_000, allowedTypes: ["A"] }, "default-equal and invalid values dropped");
+const withSaved = parseFunnelParams("kr", {}, savedKr);
+assert.equal(withSaved.params.minTradingValue, 10_000_000_000);
+assert.deepEqual(withSaved.saved.sort(), ["allowedTypes", "minTradingValue"]);
+assert.deepEqual(withSaved.fromQuery, []);
+const both = parseFunnelParams("kr", { minTradingValue: "5000000000" }, savedKr);
+assert.equal(both.params.minTradingValue, 5_000_000_000, "query wins for this view");
+assert.deepEqual(both.fromQuery, ["minTradingValue"]);
+assert.deepEqual(mergeSettings({ funnel: { kr: { minTradingValue: 1e10 }, us: "x" } }).funnel, { kr: { minTradingValue: 1e10 }, us: {} });
+ok("funnel cutoffs saved per market: defaults < settings < query string");
 
 // Personal rows are ranked against the universe without changing anyone's percentile.
 const base = runFunnel(rows, "us");

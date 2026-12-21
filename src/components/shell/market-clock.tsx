@@ -24,8 +24,8 @@ export function MarketClock({ className, compact = false }: { className?: string
   return (
     <div
       className={cn("flex items-center gap-3 text-[11px] leading-none", className)}
-      aria-label="거래소 장 상태 (주말만 휴장으로 추정, 공휴일 미반영)"
-      title="주말만 휴장으로 추정합니다. 거래소 공휴일·조기 폐장은 반영하지 않습니다."
+      aria-label="거래소 장 상태 (휴장일 달력 기준)"
+      title="휴장일 달력(data/calendar/market-holidays.json) 기준: 공휴일·임시 휴장·조기 폐장·개장 지연을 반영합니다. 달력 범위 밖 연도는 주말만 휴장으로 추정합니다."
     >
       {(sessions ?? PLACEHOLDER).map((s) => (
         <SessionPill key={s.id} s={s} compact={compact} loading={!sessions} />
@@ -35,14 +35,17 @@ export function MarketClock({ className, compact = false }: { className?: string
 }
 
 const PLACEHOLDER: SessionInfo[] = [
-  { id: "krx", label: "KRX", state: "closed", clock: "--:--", tz: "Asia/Seoul", zone: "KST" },
-  { id: "nyse", label: "NYSE", state: "closed", clock: "--:--", tz: "America/New_York", zone: "ET" },
+  { id: "krx", label: "KRX", state: "closed", clock: "--:--", tz: "Asia/Seoul", zone: "KST", holiday: null, special: null, covered: true },
+  { id: "nyse", label: "NYSE", state: "closed", clock: "--:--", tz: "America/New_York", zone: "ET", holiday: null, special: null, covered: true },
 ];
 
 function SessionPill({ s, compact, loading }: { s: SessionInfo; compact: boolean; loading: boolean }) {
   const open = s.state === "open";
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+    <span
+      className="inline-flex items-center gap-1.5 whitespace-nowrap"
+      title={[s.holiday && s.state === "holiday" ? `휴장: ${s.holiday}` : null, s.special, s.covered ? null : "달력 범위 밖: 주말만 반영 (추정)"].filter(Boolean).join(" · ") || undefined}
+    >
       <span
         aria-hidden
         className={cn(
@@ -53,7 +56,11 @@ function SessionPill({ s, compact, loading }: { s: SessionInfo; compact: boolean
         {open && !loading && <span className="absolute inset-0 animate-ping rounded-full bg-positive/60 motion-reduce:hidden" />}
       </span>
       <span className="font-medium text-foreground">{s.label}</span>
-      <span className={cn("text-muted-foreground", loading && "invisible")}>{STATE_LABEL[s.state]}</span>
+      <span className={cn("text-muted-foreground", loading && "invisible")}>
+        {STATE_LABEL[s.state]}
+        {!compact && s.special && s.state !== "holiday" && <span className="text-warning"> ({s.special})</span>}
+        {!s.covered && "(추정)"}
+      </span>
       {!compact && (
         <span className="num text-muted-foreground">
           {s.clock} <span className="text-[10px]">{s.zone}</span>

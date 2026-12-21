@@ -5,6 +5,7 @@ import { FUNNEL_ASSUMED, defaultFunnelParams, fmtValue, type FunnelParams, type 
 import type { MarketId } from "@/lib/universe";
 import { cn } from "@/lib/utils";
 import { AssumptionTag } from "./signal-badge";
+import { resetFunnelSettingsAction, saveFunnelSettingsAction } from "@/app/screener-actions";
 
 const SHOW_REMOVED = 80;
 
@@ -13,11 +14,22 @@ export function FunnelCard({
   result,
   market,
   changed,
+  fromQuery = [],
+  savedKeys = [],
+  canSave = false,
+  notice = null,
   personalCount,
 }: {
   result: FunnelResult;
   market: MarketId;
+  /** Keys that differ from the 가정값 (saved or query). */
   changed: string[];
+  /** Keys set by the query string (this view only). */
+  fromQuery?: string[];
+  /** Keys the owner saved in settings. */
+  savedKeys?: string[];
+  canSave?: boolean;
+  notice?: { ok: boolean; text: string } | null;
   personalCount: number;
 }) {
   const first = result.stages[0];
@@ -27,7 +39,8 @@ export function FunnelCard({
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
           선정 퍼널 <AssumptionTag />
-          {changed.length > 0 && <span className="rounded-sm bg-warning/15 px-1.5 py-0.5 text-[11px] font-normal text-warning">컷오프 변경됨 ({changed.length})</span>}
+          {savedKeys.length > 0 && <span className="rounded-sm bg-primary/10 px-1.5 py-0.5 text-[11px] font-normal text-primary">내 설정 컷오프 ({savedKeys.length})</span>}
+          {fromQuery.length > 0 && <span className="rounded-sm bg-warning/15 px-1.5 py-0.5 text-[11px] font-normal text-warning">이 화면만 변경 ({fromQuery.length})</span>}
         </CardTitle>
         <CardDescription>
           시장 → 업종 → 종목 순서(제12장)로 유니버스 <span className="num">{first?.before ?? 0}</span>종목을 걸러{" "}
@@ -96,17 +109,33 @@ export function FunnelCard({
             );
           })}
         </ol>
-        <CutoffForm params={result.params} market={market} changed={changed} />
+        {notice && <p className={cn("text-xs", notice.ok ? "text-positive" : "text-destructive")}>{notice.text}</p>}
+        <CutoffForm params={result.params} market={market} changed={changed} fromQuery={fromQuery} savedKeys={savedKeys} canSave={canSave} />
       </CardContent>
     </Card>
   );
 }
 
-function CutoffForm({ params, market, changed }: { params: FunnelParams; market: MarketId; changed: string[] }) {
+function CutoffForm({
+  params,
+  market,
+  changed,
+  fromQuery,
+  savedKeys,
+  canSave,
+}: {
+  params: FunnelParams;
+  market: MarketId;
+  changed: string[];
+  fromQuery: string[];
+  savedKeys: string[];
+  canSave: boolean;
+}) {
   const d = defaultFunnelParams(market);
+  const mark = (k: string) => (fromQuery.includes(k) ? "font-medium text-warning" : changed.includes(k) ? "font-medium text-primary" : "");
   const field = (k: keyof FunnelParams, label: string, step: string, hint: string) => (
     <label className="space-y-0.5 text-xs">
-      <span className={cn("block text-muted-foreground", changed.includes(k) && "font-medium text-warning")}>{label}</span>
+      <span className={cn("block text-muted-foreground", mark(k))}>{label}</span>
       <input
         name={k}
         type="number"
@@ -115,14 +144,18 @@ function CutoffForm({ params, market, changed }: { params: FunnelParams; market:
         className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-base tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:text-sm"
       />
       <span className="block text-[10px] text-muted-foreground">
-        기본 {String(d[k])} {hint}
+        가정값 {String(d[k])} {hint}
       </span>
     </label>
   );
   return (
     <form method="get" className="space-y-2 rounded-md border bg-muted/30 p-3">
+      <input type="hidden" name="market" value={market} />
       <div className="text-xs font-medium">
-        컷오프 (가정값) <span className="font-normal text-muted-foreground">· 바꾸면 이 화면의 퍼널만 다시 계산합니다. 판정·기록·시장 폭은 바뀌지 않습니다.</span>
+        컷오프 (가정값){" "}
+        <span className="font-normal text-muted-foreground">
+          · &lsquo;다시 거르기&rsquo;는 이 화면만, &lsquo;설정에 저장&rsquo;은 {market === "kr" ? "한국" : "미국"} 시장 기본값으로 저장합니다. 어느 쪽이든 판정·기록·시장 폭은 바뀌지 않습니다 (판정의 &lsquo;유동성 부족&rsquo; 플래그는 가정값 기준 유지).
+        </span>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {field("minBars", "최소 확정 일봉", "1", "개")}
@@ -131,26 +164,40 @@ function CutoffForm({ params, market, changed }: { params: FunnelParams; market:
         {field("minValueRatio", "5일 평균 ÷ 20일 중앙값 ≥", "0.05", "")}
         {field("minSectorRsPct", "업종 내 RS 백분위 ≥", "1", "")}
         <label className="space-y-0.5 text-xs">
-          <span className={cn("block text-muted-foreground", changed.includes("allowedTypes") && "font-medium text-warning")}>허용 위치 유형 (쉼표)</span>
+          <span className={cn("block text-muted-foreground", mark("allowedTypes"))}>허용 위치 유형 (쉼표)</span>
           <input
             name="allowedTypes"
             defaultValue={params.allowedTypes.join(",")}
             className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring/50 sm:text-sm"
           />
-          <span className="block text-[10px] text-muted-foreground">기본 {d.allowedTypes.join(",")}</span>
+          <span className="block text-[10px] text-muted-foreground">가정값 {d.allowedTypes.join(",")}</span>
         </label>
         {field("maxAtrPct", "ATR% ≤", "0.5", "%")}
         {field("maxStopPct", "손절 후보까지 거리 ≤", "0.5", "%")}
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" size="sm">
           다시 거르기
         </Button>
-        {changed.length > 0 && (
-          <Button asChild size="sm" variant="ghost">
-            <a href="/screener">기본값으로</a>
+        {canSave && (
+          <Button type="submit" size="sm" variant="outline" formAction={saveFunnelSettingsAction} formMethod="post">
+            설정에 저장
           </Button>
         )}
+        {fromQuery.length > 0 && (
+          <Button asChild size="sm" variant="ghost">
+            <a href="/screener">{savedKeys.length ? "내 설정값으로" : "가정값으로"}</a>
+          </Button>
+        )}
+        {canSave && savedKeys.length > 0 && (
+          <Button type="submit" size="sm" variant="ghost" formAction={resetFunnelSettingsAction} formMethod="post">
+            저장한 컷오프 지우기
+          </Button>
+        )}
+        <span className="text-[10px] text-muted-foreground">
+          <span className="text-primary">파란 라벨</span> = 내 설정, <span className="text-warning">주황 라벨</span> = 이 화면만
+          {!canSave && " · 저장하려면 로그인하세요"}
+        </span>
       </div>
     </form>
   );

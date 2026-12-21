@@ -5,7 +5,7 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
@@ -449,6 +449,15 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
          last_mark_at timestamptz,
          last_mark_count integer NOT NULL DEFAULT 0
        )`,
+    ],
+  },
+  {
+    version: 12,
+    statements: [
+      // A–F type duration at decision time (ch13): confirmed sessions in the current type (1 = the
+      // type changed on this trade date) and the type before the current run. NULL on older rows.
+      `ALTER TABLE decision_snapshots ADD COLUMN IF NOT EXISTS type_days integer`,
+      `ALTER TABLE decision_snapshots ADD COLUMN IF NOT EXISTS prev_type text`,
     ],
   },
 ];

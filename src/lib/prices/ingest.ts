@@ -12,7 +12,7 @@
 //   symbol is re-backfilled (all stored bars replaced), and the reason recorded.
 
 import { MARKETS, marketForSymbol } from "../markets";
-import { sessionFor } from "../market-data";
+import { addDays, lastClosedSession } from "../calendar";
 import type { MarketId } from "../universe";
 import { loadUniverse } from "../stock-universe";
 import { fetchBarsSince, type DayBar } from "./fetch";
@@ -35,37 +35,13 @@ export const PRICE_ASSUMED = {
   closeBufferMin: 10,
 } as const;
 
-const REF_SYMBOL: Record<MarketId, string> = { kr: "005930.KS", us: "AAPL" };
-
-function localParts(date: Date, tz: string) {
-  const p = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date);
-  const g = (t: string) => p.find((x) => x.type === t)?.value ?? "";
-  return { day: `${g("year")}-${g("month")}-${g("day")}`, weekday: g("weekday"), minutes: Number(g("hour")) * 60 + Number(g("minute")) };
-}
-
-const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-const weekday = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
-
 /**
- * The latest trading date whose close should be final by `now` (weekdays only;
- * holidays are not modeled: on a holiday no bar appears and the symbol is
- * simply checked again next run).
+ * The latest trading date whose close should be final by `now`: the exchange calendar
+ * (holidays, early closes) decides which day that is, `closeBufferMin` after the close.
+ * Years outside the calendar file fall back to weekdays.
  */
 export function expectedSessionDate(market: MarketId, now = new Date()): string {
-  const s = sessionFor(REF_SYMBOL[market])!;
-  const p = localParts(now, s.tz);
-  let d = p.minutes >= s.close + PRICE_ASSUMED.closeBufferMin ? p.day : addDays(p.day, -1);
-  while (weekday(d) === 0 || weekday(d) === 6) d = addDays(d, -1);
-  return d;
+  return lastClosedSession(market, now, PRICE_ASSUMED.closeBufferMin);
 }
 
 /** Overlap check: the first date whose stored close differs beyond the tolerance. */
