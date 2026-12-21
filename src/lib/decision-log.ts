@@ -136,7 +136,7 @@ export async function recordDecisions(
         .map((r) => {
           params.push(r.tradeDate, r.market, r.symbol, r.close, r.decision, JSON.stringify(r.waitFlags), r.maType, r.score, r.marketStage, r.sectorId, r.assumptionsVersion, r.eventCheck, r.universe, r.typeDays, r.prevType);
           const k = params.length - 15;
-          const ph = Array.from({ length: 15 }, (_, j) => (j === 5 ? `$${k + j + 1}::jsonb` : `$${k + j + 1}`));
+          const ph = Array.from({ length: 15 }, (_, j) => (j === 5 ? `$${k + j + 1}::text::jsonb` : `$${k + j + 1}`));
           return `(${ph.join(", ")}, now())`;
         })
         .join(", ");

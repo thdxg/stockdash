@@ -85,7 +85,7 @@ export async function recordRiskBudget(
         `INSERT INTO risk_budget_snapshots
            (trade_date, market, index_symbol, index_label, index_close, market_stage, vol_kind, vol_value, high_vol,
             flags, flag_count, level, exposure_pct, risk_mult, assumptions_version, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14, $15, now())
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::jsonb, $11, $12, $13, $14, $15, now())
          ON CONFLICT (trade_date, market, index_symbol) DO UPDATE SET
            index_label = EXCLUDED.index_label,
            index_close = EXCLUDED.index_close,
