@@ -1,10 +1,13 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ASSUMED, type StockAnalysis } from "@/lib/analysis";
+import { ASSUMED, type StockAnalysis, type WaitFlagId } from "@/lib/analysis";
+
+/** ch22 필수: conditions under which a new high is still not a buy right now. */
+const NOT_NOW: WaitFlagId[] = ["stopDistance", "extended", "event", "illiquid", "poorRR", "tradingRisk"];
 import { fmtPct } from "@/lib/format";
 import { Delta } from "./delta";
 import { StockTable } from "./stock-table";
-import { AssumptionTag } from "./signal-badge";
+import { AssumptionTag, LeadershipBadge } from "./signal-badge";
 
 /** Relative volume worth listing (가정값). */
 const RVOL_LIST = 1.5;
@@ -84,8 +87,27 @@ export function Movers({ stocks }: { stocks: StockAnalysis[] }) {
             />
           </TabsContent>
           <TabsContent value="highs">
-            <Note>오늘 종가 ≥ 직전 252거래일 최고 종가. 신고가 ≠ 주도주: 상대강도·거래대금·업종을 함께 봅니다.</Note>
-            <StockTable stocks={highs} extra={{ label: "20일선 이격", render: (s) => fmtPct(s.dist20) }} />
+            <Note>
+              오늘 종가 ≥ 직전 252거래일 최고 종가. 신고가 ≠ 주도주: 상대강도·거래대금·업종을 함께 봅니다. 손절 거리 과대·이격 과다·이벤트
+              임박·유동성 부족이면 신고가여도 지금은 거래 대상이 아닙니다.
+            </Note>
+            <StockTable
+              stocks={highs}
+              extra={{
+                label: "주도성 / 매수하지 않을 조건",
+                render: (s) => {
+                  const stop = s.decision.flags.filter((f) => NOT_NOW.includes(f.id)).map((f) => f.label);
+                  return (
+                    <span className="inline-flex flex-wrap items-center justify-end gap-1">
+                      <LeadershipBadge id={s.leadership.id} detail={s.leadership.detail} />
+                      <span className={stop.length ? "text-xs text-down" : "text-xs text-muted-foreground"}>
+                        {stop.length ? stop.join("·") : "해당 없음"}
+                      </span>
+                    </span>
+                  );
+                },
+              }}
+            />
           </TabsContent>
         </Tabs>
       </CardContent>

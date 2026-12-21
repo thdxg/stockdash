@@ -14,7 +14,8 @@ import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { Delta } from "./delta";
 import { EventBadges } from "@/components/analysis/event-badges";
-import { AssumptionTag, DecisionBadge, PositionBadge, ProvisionalTag, ScoreMeter } from "./signal-badge";
+import { AssumptionTag, DecisionBadge, LeadershipBadge, PositionBadge, ProvisionalTag, ScoreMeter } from "./signal-badge";
+import type { Leadership } from "@/lib/chart-facts";
 
 type Key =
   | "symbol"
@@ -25,6 +26,7 @@ type Key =
   | "position"
   | "typeDays"
   | "rs60"
+  | "leadership"
   | "rsi"
   | "fromHigh"
   | "score"
@@ -52,6 +54,7 @@ const POSITION_KO: Record<MaPositionCode, string> = {
 };
 /** "Recent" type change for the filter (가정값: a display window, not a rule). */
 const RECENT_TURN_DAYS = 5;
+const LEADERSHIP_RANK: Record<Leadership, number> = { sustained: 3, eventDriven: 2, none: 1, unknown: 0 };
 const DECISION_ORDER: Record<Decision, number> = { review: 0, wait: 1, exclude: 2 };
 
 const value = (s: ScreenerItem, k: Key, sectorRs: Record<string, number | null>): string | number | null => {
@@ -64,6 +67,8 @@ const value = (s: ScreenerItem, k: Key, sectorRs: Record<string, number | null>)
       return s.position.code === "na" ? null : s.typeRun.days;
     case "rs60":
       return s.rs60;
+    case "leadership":
+      return LEADERSHIP_RANK[s.leadership.id];
     case "sectorRs":
       return sectorRs[s.symbol] ?? null;
     case "decision":
@@ -90,6 +95,12 @@ const COLS: { key: Key; label: string; title?: string; align?: "right"; hide?: b
     hideSm: true,
   },
   { key: "rs60", label: "RS60 백분위", title: "유니버스 내 60거래일 수익률 백분위 (모집단 N은 셀 툴팁)", align: "right", hide: true },
+  {
+    key: "leadership",
+    label: "주도성",
+    title: "지속 주도 = 60·120(·252)거래일 초과수익 양(+) + A·B 위치 / 단기 이벤트성 = 5·20일만 강하거나 20일 상승의 대부분이 하루 (가정값, 순위 아님)",
+    hide: true,
+  },
   { key: "sectorRs", label: "업종 내 RS", title: "같은 업종(섹터 매핑, 없으면 원 업종) 안 60거래일 수익률 백분위", align: "right", hide: true },
   { key: "rsi", label: "RSI(14)", align: "right", hide: true },
   { key: "fromHigh", label: "52주 종가고점 대비", align: "right", hide: true },
@@ -272,6 +283,9 @@ export function Screener({
                   </TableCell>
                   <TableCell className="hidden text-right tabular-nums md:table-cell" title={`N=${s.rsN60}`}>
                     {fmtNum(s.rs60, 0)}
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell" title={s.leadership.detail}>
+                    <LeadershipBadge id={s.leadership.id} />
                   </TableCell>
                   <TableCell className="hidden text-right tabular-nums md:table-cell">{fmtNum(sectorRsPct[s.symbol] ?? null, 0)}</TableCell>
                   <TableCell className="hidden text-right tabular-nums md:table-cell">{fmtNum(s.rsi, 0)}</TableCell>

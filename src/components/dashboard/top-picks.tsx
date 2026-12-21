@@ -4,7 +4,7 @@ import type { StockAnalysis } from "@/lib/analysis";
 import { isKrxCode, primaryLabel, priceDigits, secondaryLabel } from "@/lib/markets";
 import { fmtPrice } from "@/lib/format";
 import { Delta } from "./delta";
-import { AssumptionTag, DecisionBadge, PositionBadge, ProvisionalTag, ScoreMeter } from "./signal-badge";
+import { AssumptionTag, DecisionBadge, LeadershipBadge, PositionBadge, ProvisionalTag, ScoreMeter } from "./signal-badge";
 import { Sparkline } from "./sparkline";
 import { EventBadges } from "@/components/analysis/event-badges";
 
@@ -21,6 +21,7 @@ export function TopPicks({ stocks }: { stocks: StockAnalysis[] }) {
                 </span>
                 <span className="flex items-center gap-1">
                   <PositionBadge position={s.position} />
+                  <LeadershipBadge id={s.leadership.id} detail={s.leadership.detail} className="hidden sm:inline-flex" />
                   <DecisionBadge decision={s.decision.decision} marketOverride={s.decision.marketOverride} />
                 </span>
               </CardDescription>

@@ -132,6 +132,9 @@ const m = {
   position: pos,
   swingLow: 100,
   pullback: null,
+  stop: 100, // v6: the structural stop decide() uses (10% below the close)
+  stopDistance: 0.1,
+  noTradeDays: 0,
   high52: 140,
   dist20: 0.05,
   slope20: 0.01,

@@ -15,12 +15,13 @@ import { atr, change, macd, mean, median, rsi, smaSeries, smaSlope, volatility }
 import { SWING_ASSUMED, trendStructure, type TrendState } from "./swing";
 import { classifyMaPosition, maTypeHistory, type MaPosition, type MaPositionCode, type MaTypeHistory } from "./ma-position";
 import { nearEvents, offsetLabel, upcomingEvents, type NearEvent } from "./events/classify";
+import { conflicts, leadership, type Leadership } from "./chart-facts";
 import { EVENT_KIND_KO, type AlertLevel, type CoverageStatus, type RiskTag, type StockEvents } from "./events/types";
 
 // ---------------------------------------------------------------- 가정값
 
 /** Version tag shown next to every score/threshold ("가정값·미검증"). */
-export const ASSUMPTIONS_VERSION = "가정값 v5";
+export const ASSUMPTIONS_VERSION = "가정값 v6";
 
 /**
  * Every number the rules below use. None of these is validated (ch29): they are
@@ -45,6 +46,13 @@ export const ASSUMED = {
   lateStageLowerCloses: 3,
   /** Minimum 20-day median trading value (price × volume). The author sets no cutoff. */
   minTradingValue: { USD: 10_000_000, KRW: 3_000_000_000 } as Record<string, number>,
+  /**
+   * Stop (pullback low or last confirmed swing low) farther than this below the close →
+   * "손절 거리 과대" (ch03, ch32: a good stock is not a trade when the stop is too far). v6.
+   */
+  maxStopDistance: 0.15,
+  /** Trailing sessions with zero volume and an unchanged close → "거래정지·체결 없음 추정" (ch19). v6. */
+  noTradeDays: 1,
   /** Planned reward/risk below this → "손익비 불리". */
   minRewardRisk: 1,
   /** "Resistance" = highest close of the prior N sessions; breakout needs RVOL ≥ this. */
@@ -69,6 +77,8 @@ export const ASSUMED = {
   highAtrPercentile: 80,
   /** … with a major event scheduled within this many trading days ahead. */
   eventWarnDays: 10,
+  /** Sector trading value: top member's share at or above this → "쏠림" note (ch32; the author gives no number). */
+  sectorConcentration: 0.5,
   /** Sector stance by rank: top/bottom N with these score bounds. */
   stance: { topN: 3, minTopScore: 55, maxBottomScore: 50 },
 } as const;
@@ -84,7 +94,12 @@ export type RsWindow = (typeof RS_WINDOWS)[number];
  * - ratio: (P_t/P_t−n) / (B_t/B_t−n) − 1, a fraction shown as %
  * Both null when either series is shorter than the window (no pro-rating).
  */
-export type RsValue = { excess: number | null; ratio: number | null };
+export type RsValue = {
+  excess: number | null;
+  ratio: number | null;
+  /** The stock's own return over the window, shown beside RS: RS ≠ 절대 수익 (ch12, ch25). */
+  abs?: number | null;
+};
 export type RsTable = Record<RsWindow, RsValue>;
 
 export type Pullback = {
@@ -154,6 +169,12 @@ export type Metrics = {
   rs: RsTable; // vs benchmark
   rsSector: RsTable | null; // vs sector ETF
   pullback: Pullback | null;
+  /** Structural stop the decision uses (pullback low, else last confirmed swing low) and its distance. */
+  stop: number | null;
+  stopDistance: number | null; // close / stop − 1; null when no stop below the close
+  noTradeDays: number; // trailing zero-volume, unchanged-close sessions (거래정지·체결 없음 추정)
+  tradingValueTrend: number | null; // 5-session ÷ 20-session median trading value
+  leadership: { id: Leadership; detail: string };
 };
 
 export type Decision = "review" | "wait" | "exclude";
@@ -171,6 +192,7 @@ export type WaitFlagId =
   | "weakRS"
   | "illiquid"
   | "poorRR"
+  | "stopDistance"
   | "event"
   | "tradingRisk";
 
@@ -241,6 +263,7 @@ export type StockAnalysis = Metrics & {
   rsN: Record<RsWindow, number>; // population size per window
   reasons: string[]; // supporting facts
   risks: string[]; // facts to be careful about
+  conflicts: string[]; // evidence pointing the other way (ch26), listed apart from reasons
   spark: number[];
   events: EventSummary | null; // null = events layer not consulted
   atrPctPct: number | null; // percentile of atrPct within the universe
@@ -265,6 +288,8 @@ export type Breadth = {
   newHighs: number; // 52주 종가 신고가 (close ≥ prior 252-session max close)
   newLows: number;
   highLowEligible: number; // stocks with ≥ 253 confirmed bars
+  /** A–F type counts across the universe (ch13): a distribution, not a score. */
+  types?: Partial<Record<MaPositionCode, number>>;
 };
 
 export type SectorAnalysis = Metrics & {
@@ -276,6 +301,11 @@ export type SectorAnalysis = Metrics & {
   rank: number;
   breadth: Breadth;
   avgStockScore: number | null;
+  /**
+   * 거래대금 집중도 (ch32 필수): the largest member's share of the sector's 20-session trading value.
+   * A sector "strong" on one stock is that stock, not the sector. Shown, never scored.
+   */
+  concentration: { symbol: string; name: string; share: number; concentrated: boolean } | null;
   reasons: string[];
   spark: number[];
 };
@@ -335,7 +365,9 @@ function rsTable(closes: number[], bench: number[] | null): RsTable {
     const rs = change(closes, n);
     const rb = bench ? change(bench, n) : null;
     out[n] =
-      rs != null && rb != null ? { excess: rs - rb, ratio: (1 + rs) / (1 + rb) - 1 } : { excess: null, ratio: null };
+      rs != null && rb != null
+        ? { excess: rs - rb, ratio: (1 + rs) / (1 + rb) - 1, abs: rs }
+        : { excess: null, ratio: null, abs: rs };
   }
   return out;
 }
@@ -445,6 +477,9 @@ export function computeMetrics(h: History, bench?: History, sectorEtf?: History)
   const volumeRatio = avgVol ? vols[n - 1] / avgVol : null;
   const volumeRatioMedian = medVol ? vols[n - 1] / medVol : null;
   const tradingValue20 = n >= 20 ? median(all.slice(-20).map((b) => b.c * b.v)) : null;
+  const tradingValue5 = n >= 5 ? median(all.slice(-5).map((b) => b.c * b.v)) : null;
+  let noTradeDays = 0;
+  for (let i = n - 1; i > 0 && all[i].v === 0 && all[i].c === all[i - 1].c; i--) noTradeDays++;
   const range = last.h - last.l;
   const closeLocation = range > 0 ? (last.c - last.l) / range : null;
 
@@ -499,6 +534,9 @@ export function computeMetrics(h: History, bench?: History, sectorEtf?: History)
     slope60: slope(60),
     position,
   };
+  const pullback = computePullback(all, base);
+  const stop = pullback?.candidate ? pullback.low : swingLow;
+  const rs = rsTable(closes, benchCloses);
 
   return {
     price,
@@ -549,9 +587,14 @@ export function computeMetrics(h: History, bench?: History, sectorEtf?: History)
     smaCrosses20,
     failedBreakouts,
     lowerThirdCloses,
-    rs: rsTable(closes, benchCloses),
+    rs,
     rsSector: sectorCloses ? rsTable(closes, sectorCloses) : null,
-    pullback: computePullback(all, base),
+    pullback,
+    stop,
+    stopDistance: stop != null && stop < close ? close / stop - 1 : null,
+    noTradeDays,
+    tradingValueTrend: tradingValue5 != null && tradingValue20 ? tradingValue5 / tradingValue20 : null,
+    leadership: leadership(rs, position.code, all),
   };
 }
 
@@ -673,6 +716,7 @@ export const WAIT_FLAG_KO: Record<WaitFlagId, string> = {
   weakRS: "상대강도 약함",
   illiquid: "유동성 부족",
   poorRR: "손익비 불리",
+  stopDistance: "손절 거리 과대",
   event: "이벤트 임박",
   tradingRisk: "거래 위험",
 };
@@ -736,6 +780,15 @@ export function decide(m: Metrics, ctx: DecisionContext): StockDecision {
   if (ev?.alert === "warning")
     flags.push(
       flag("tradingRisk", "거래 위험", "투자경고 종목 지정 (시장경보)", "투자경고 지정 해제(KIND) 확인 후"),
+    );
+  else if (m.noTradeDays >= ASSUMED.noTradeDays)
+    flags.push(
+      flag(
+        "tradingRisk",
+        "거래 위험",
+        `최근 ${m.noTradeDays}거래일 거래량 0·종가 불변 (거래정지·체결 없음 추정, 데이터 확인 필요)`,
+        "정상 체결이 재개된 확정 종가 확인 후",
+      ),
     );
   if (ev && ev.near.length)
     flags.push(
@@ -805,7 +858,7 @@ export function decide(m: Metrics, ctx: DecisionContext): StockDecision {
 
   // Reward vs risk at today's close: stop at the last confirmed swing low (or the pullback low),
   // target the first resistance above (last swing high or the 52-week closing high, whichever is nearer).
-  const stop = m.pullback?.candidate ? m.pullback.low : m.swingLow;
+  const stop = m.stop;
   const reward = m.firstResistance ? m.firstResistance.price - m.close : null;
   const risk = stop != null && stop < m.close ? m.close - stop : null;
   const rr = reward != null && risk ? reward / risk : null;
@@ -825,6 +878,26 @@ export function decide(m: Metrics, ctx: DecisionContext): StockDecision {
         "손익비 불리",
         `첫 저항(${m.firstResistance?.label})까지 여지 ÷ 손절 후보까지 거리 = ${rr.toFixed(2)}`,
         "손익비 1 이상이 되는 가격(조정 후 지지 확인)에서",
+      ),
+    );
+  // A stock without a structural stop below the close, or with one too far away, is not a trade
+  // right now whatever else it shows (ch03 필수, ch32 "좋은 종목 ≠ 지금 가능한 거래"). v6.
+  if (p.code !== "na" && (stop == null || stop >= m.close))
+    flags.push(
+      flag(
+        "stopDistance",
+        "손절 거리 과대",
+        "종가 아래에 확정 스윙 저점·눌림 저점이 없어 구조적 손절 후보를 정할 수 없음",
+        "종가 아래에 확정 스윙 저점이 생긴 뒤 (손절 후보를 정한 뒤에만 매수 검토)",
+      ),
+    );
+  else if (m.stopDistance != null && m.stopDistance > ASSUMED.maxStopDistance)
+    flags.push(
+      flag(
+        "stopDistance",
+        "손절 거리 과대",
+        `손절 후보 ${m.stop?.toLocaleString("ko-KR")}까지 ${pct(m.stopDistance)} (참고 기준 ${pct(ASSUMED.maxStopDistance, 0)}, 미검증) — 위험 대비 수량이 너무 작아짐`,
+        "조정으로 손절 후보와의 거리가 줄거나 더 가까운 지지가 생길 때",
       ),
     );
   if (m.failedBreakouts != null && m.failedBreakouts >= ASSUMED.maxFailedBreakouts)
@@ -917,6 +990,23 @@ export function analyzeStock(
     rsN: Object.fromEntries(RS_WINDOWS.map((w) => [w, 0])) as Record<RsWindow, number>,
     reasons: facts.reasons,
     risks: facts.risks,
+    conflicts: conflicts({
+      code: m.position.code,
+      close: m.close,
+      sma20: m.sma20,
+      slope60: m.slope60,
+      slope200: m.slope200,
+      change: { 20: m.change1m, 60: m.change3m },
+      rs: m.rs,
+      volumeRatio: m.volumeRatio,
+      change1d: m.provisional ? null : m.change1d,
+      closeLocation: m.closeLocation,
+      isNewHigh: m.isNewHigh,
+      structure: m.structure,
+      stage: opts.stage,
+      sectorStance: sector?.stance ?? null,
+      tradingValueTrend: m.tradingValueTrend,
+    }),
     spark: h.bars.slice(-30).map((b) => b.c),
     events: summary,
     atrPctPct: null,
@@ -1061,9 +1151,12 @@ export function computeBreadth(hs: History[]): Breadth {
   let newHighs = 0;
   let newLows = 0;
   let highLowEligible = 0;
+  const types: Partial<Record<MaPositionCode, number>> = {};
   for (const h of hs) {
     const c = confirmed(h).map((b) => b.c);
     const n = c.length;
+    const code = classifyMaPosition(c).code;
+    types[code] = (types[code] ?? 0) + 1;
     if (n >= 2) {
       if (c[n - 1] > c[n - 2]) advancers++;
       else if (c[n - 1] < c[n - 2]) decliners++;
@@ -1087,6 +1180,7 @@ export function computeBreadth(hs: History[]): Breadth {
     newHighs,
     newLows,
     highLowEligible,
+    types,
   };
 }
 
@@ -1199,6 +1293,26 @@ export function analyzeSector(
   reasons.push(
     `편입 ${breadth.universe}종목 B20 ${f(breadth.b20.value)} · B60 ${f(breadth.b60.value)} · B200 ${f(breadth.b200.value)}${breadth.universe < 6 ? " (표본 적음)" : ""}`,
   );
+  const tv = members
+    .map((h) => {
+      const cb = confirmed(h).slice(-20);
+      return { symbol: h.symbol, name: h.name, value: cb.reduce((a, b) => a + b.c * b.v, 0) };
+    })
+    .filter((x) => x.value > 0);
+  const tvTotal = tv.reduce((a, b) => a + b.value, 0);
+  const top = tv.length >= 2 && tvTotal > 0 ? tv.reduce((a, b) => (b.value > a.value ? b : a)) : null;
+  const concentration = top
+    ? {
+        symbol: top.symbol,
+        name: top.name,
+        share: top.value / tvTotal,
+        concentrated: top.value / tvTotal >= ASSUMED.sectorConcentration,
+      }
+    : null;
+  if (concentration?.concentrated)
+    reasons.push(
+      `거래대금 쏠림: ${concentration.name || concentration.symbol}이 업종 20일 거래대금의 ${Math.round(concentration.share * 100)}% — 업종 강세가 한 종목 효과일 수 있음`,
+    );
 
   return {
     ...m,
@@ -1206,6 +1320,7 @@ export function analyzeSector(
     score: Math.round(rsPts + structure + part + slopePts),
     breadth,
     avgStockScore,
+    concentration,
     reasons,
     spark: etf.bars.slice(-30).map((b) => b.c),
   };

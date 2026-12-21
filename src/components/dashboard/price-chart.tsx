@@ -60,6 +60,9 @@ function resolveColor(el: HTMLElement, cssVar: string, alpha = 1) {
 /** Swing high/low (좌우 N봉, ch05); unconfirmed points are 후보 and drawn hollow. */
 export type ChartSwing = { t: number; kind: "high" | "low"; price: number; confirmed: boolean };
 
+/** High-volume day (ch07): participation, marked under the bar with its multiple. */
+export type ChartVolumeDay = { t: number; ratio: number };
+
 /** A held position's exit line (ch27), drawn as a step line from entry. */
 export type ChartOverlayLine = {
   key: string;
@@ -77,11 +80,13 @@ export function PriceChart({
   currency: currencyProp,
   swings,
   overlay,
+  volumeDays,
 }: {
   data: PriceChartPoint[] | LegacyPoint[];
   currency?: string;
   swings?: ChartSwing[];
   overlay?: ChartOverlayLine[];
+  volumeDays?: ChartVolumeDay[];
 }) {
   const data = useMemo(() => normalize(raw), [raw]);
   const hasOhlc = raw.length > 0 && "o" in raw[0];
@@ -96,6 +101,7 @@ export function PriceChart({
   const [visible, setVisible] = useState<Record<MaKey, boolean>>({ sma20: true, sma60: true, sma200: true });
   const [showSwings, setShowSwings] = useState(true);
   const [showOverlay, setShowOverlay] = useState(true);
+  const [showVolDays, setShowVolDays] = useState(true);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const [tipSide, setTipSide] = useState<"left" | "right">("left");
   const { resolvedTheme } = useTheme();
@@ -236,6 +242,14 @@ export function PriceChart({
           });
         }
       }
+      if (showVolDays && volumeDays?.length) {
+        const shown = new Set(data.map((d) => d.t));
+        const vc = col("--chart-2", 0.95);
+        for (const v of volumeDays) {
+          if (!shown.has(v.t)) continue;
+          markers.push({ time: time(v.t), position: "belowBar", shape: "square", size: 0.5, color: vc, text: `${v.ratio.toFixed(1)}×` });
+        }
+      }
       if (last.provisional) markers.push({ time: time(last.t), position: "aboveBar", shape: "arrowDown", color: warning, text: "잠정" });
       if (markers.length) lc.createSeriesMarkers(candles, markers.sort((a, b) => (a.time as number) - (b.time as number)));
 
@@ -315,7 +329,7 @@ export function PriceChart({
       chartRef.current = null;
       maRefs.current = {};
     };
-  }, [data, hasOhlc, resolvedTheme, digits, tz, fmt, fmtVol, fmtDate, indexByTime, swings, overlay, showSwings, showOverlay]);
+  }, [data, hasOhlc, resolvedTheme, digits, tz, fmt, fmtVol, fmtDate, indexByTime, swings, overlay, showSwings, showOverlay, volumeDays, showVolDays]);
 
   useEffect(() => {
     if (chartRef.current) applyRange(chartRef.current, data.length, range);
@@ -390,6 +404,20 @@ export function PriceChart({
               )}
             >
               스윙
+            </button>
+          )}
+          {!!volumeDays?.length && (
+            <button
+              type="button"
+              aria-pressed={showVolDays}
+              onClick={() => setShowVolDays((v) => !v)}
+              title="대량거래일: 직전 20일 거래량 중앙값의 일정 배수 이상 (가정값). 참여 증가일 뿐 매집·분산의 증거가 아님"
+              className={cn(
+                "h-7 rounded-md border px-2 text-[11px] transition-colors",
+                showVolDays ? "border-foreground/40 bg-accent font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              대량거래
             </button>
           )}
           {!!overlay?.length && (
@@ -500,6 +528,7 @@ export function PriceChart({
       <p className="text-[10px] text-muted-foreground">
         일봉 · 빨강 상승 / 파랑 하락 (한국식) · 속이 빈 봉은 장중 잠정(확정 종가 아님) · 이동평균은 종가 단순이동평균(SMA)
         {!!swings?.length && " · 점 = 스윙 고점(위)·저점(아래), 노란 점은 미확정 후보"}
+        {!!volumeDays?.length && showVolDays && " · 네모 = 대량거래일(중앙값 대비 배수, 참여 증가 — 매집 아님)"}
         {!!overlay?.length && showOverlay && ` · ${overlay.map((o) => o.label).join("·")}: 보유 포지션 청산 기준선 (종가 기준)`}
         {!hasOhlc && " · 시고저 데이터 없음: 종가만 표시"}
       </p>

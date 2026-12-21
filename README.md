@@ -70,7 +70,7 @@ Chart layer (ch12 선정 흐름, ch14 기본 필터). A wider universe changes b
 
 **Price store** (`src/lib/prices/`, schema v7)
 - `price_bars` holds confirmed daily bars only (symbol, exchange-local date, OHLCV). `price_symbols` keeps per-symbol state (stored range, last success, failures, re-backfills), `price_runs` one row per batch.
-- Ingest (`runIngest`): per market inside a 45 s budget (`PRICE_ASSUMED`, below Vercel's 60 s limit). Symbols never stored and symbols that failed go first; the rest by oldest success; what does not fit is `remaining` for the next call. First run fetches 2 years; later runs fetch from 14 days before the last stored date. A symbol counts as done for the day only when the expected session's bar arrived (holidays are not modeled: a missing bar is simply checked again).
+- Ingest (`runIngest`): per market inside a 45 s budget (`PRICE_ASSUMED`, below Vercel's 60 s limit). Symbols never stored and symbols that failed go first; the rest by oldest success; what does not fit is `remaining` for the next call. First run fetches 2 years; later runs fetch from 14 days before the last stored date. A symbol counts as done for the day only when the expected session's bar arrived; the expected session comes from the holiday calendar (`lastClosedSession`, below), so a holiday does not leave every symbol "missing".
 - Politeness: at most 4 requests in flight with 120 ms between starts for Naver, 3 / 200 ms for Yahoo (`PROVIDER_PACE`, 가정값, no documented quota), one retry with backoff, failures recorded and retried first next run (after 5 consecutive failures a symbol moves to the back of the queue).
 - **Splits / 무상증자 / revised history**: the overlap window's stored closes are compared with the fresh ones; a difference over 2 % (`revisionTolerance`, 가정값) means the provider re-adjusted history, so the symbol's bars are replaced with a fresh 2-year fetch and the reason is logged (`price_symbols.last_rebackfill_reason`).
 - Analysis reads the stored bars (`loadStoredHistories`). While the session is open a **장중 잠정** bar is appended from two bulk list requests per index (Naver), never stored and never used for signals (KR lists carry price only: a flat display bar). Core stocks missing from the store are fetched live (at most 60); without a database the app falls back to the core stocks fetched live, labeled 기본 추적 종목만. Benchmarks, sector ETFs and tickers are always fetched live.
@@ -102,6 +102,17 @@ The incremental day was produced by removing the last stored session (2026-12-18
 Checks (universe composition, session dates, split detection, ingest plan, pacing, funnel stages, version spans): `npx tsx scripts/check-universe.ts`.
 
 **Watch list and holdings (privacy)**: they are always kept in the price store, and in the owner's views (portfolio; `/screener` when signed in) a watch/held stock outside the universe is ranked against the universe and run through the funnel, marked (관심·보유). They are **not** added to the public cached snapshot, breadth, RS percentiles or the decision log, so personal symbols never reach a shared cache and the recorded population stays the published universe.
+
+## Stage 10: holiday calendar, A–F duration, saved funnel cutoffs, chart facts (가정값 v6)
+
+Chart layer, following `docs/chart-lessons/README.md` item 17 (which also lists every chapter's [필수] items against the code and what cannot be built for lack of data).
+
+- **Holiday calendar** (`data/calendar/market-holidays.json`, `src/lib/calendar/`): KRX (lunar 설·추석 via the Korean calendar in `Intl`, 대체공휴일, election days and 임시공휴일 as manual entries, 12/31 year-end closure, first-day 10:00 open, 수능 day 10:00–16:30) and NYSE (holidays with Saturday/Sunday observance, 13:00 early closes, manual closures such as 2025-01-09). Used by the market clock, 장중 잠정 detection, the price cron's expected session, the decision-record alert, derivatives expiries, event windows (±N trading days) and the Kiwoom sync schedule. Outside the covered years the code falls back to weekdays and the UI says "추정". **Yearly update** (December): `npm run holidays:update -- 2027 2028` regenerates the rule-based dates, keeps every `"source": "manual"` entry and the `exclude` list, and prints a checklist (KRX 연말 공지, 선거일·임시공휴일 고시, NYSE holiday page); `--check` compares without writing (part of `check:all`).
+- **A–F type duration and transitions** (ch13): `maTypeHistory()` in `src/lib/ma-position.ts`; stock page card, screener column "유형 지속" and the "최근 5일 내 유형 전환" filter. Schema v12 adds `decision_snapshots.type_days` and `prev_type`; `/validation` groups returns by transition (B→A, …), falling back to consecutive records for older rows (gaps are not guessed).
+- **Saved funnel cutoffs** (ch07, ch14): `/screener` → "설정에 저장" stores the cutoffs per market in settings (`settings.funnel`); layers are 가정값 < saved < query string. The `illiquid` wait flag keeps using the 가정값 so decisions do not depend on settings.
+- **Decision changes in v6**: `stopDistance` (손절 거리 과대) when the structural stop the decision uses (pullback low, else last confirmed swing low) is missing or more than 15 % below the close; `tradingRisk` when the last session(s) had zero volume and an unchanged close (거래정지·체결 없음 추정). Recorded rows carry the version, so `/validation` keeps v5 and v6 apart.
+- **Chart facts** (`src/lib/chart-facts.ts`, stock page): box/breakout state with confirm, invalidation and resistance prices; last candle (opening vs full gap, body vs the 20-candle average, pattern questions, KRX limit, ±30 % data check); high-volume day markers on the chart and what followed; conflicting evidence; leadership (지속 주도 / 단기 이벤트성, also on the screener and picks), 52-week range position, ADX(+DI/−DI), Bollinger %B and bandwidth rank as descriptions only. RS table shows the absolute return beside RS ("RS≠수익"). The calculator adds slippage scenarios, the break-even win rate p* = L/(G+L) and the order value as a share of the 20-day median trading value. Sectors show the top member's share of trading value; the regime card shows the A–F distribution.
+- Checks: `npx tsx scripts/check-calendar.ts`, `scripts/check-chart.ts`, or everything at once with `npm run check:all`.
 
 ## Events and disclosures (outside the book)
 
@@ -138,7 +149,7 @@ Stage 3 of the outside layer. Every threshold below is a 가정값 tagged `RISK_
 - Futures − cash **close difference**, labeled as not a same-time basis (cash closes 15:30, futures 15:45); roll days (new front contract) are marked and not compared.
 - An observation / hypothesis / "what we don't know" reading. Open interest, option OI, implied volatility (VKOSPI) and the theoretical price have no free source, so they are listed as unknown rather than guessed.
 - Program trading (today only) is shown separately and never added to investor flows. Nothing here feeds the stock scores.
-- Expiry calendar: monthly options (2nd Thursday), quarterly futures/options expiries, and weekly options (Mon/Thu). Fixed solar-date KRX closures move an expiry to the previous trading day; lunar holidays are not applied.
+- Expiry calendar: monthly options (2nd Thursday), quarterly futures/options expiries, and weekly options (Mon/Thu). A KRX holiday (lunar 설·추석 and substitute holidays included, from the holiday calendar) moves an expiry to the previous trading day; outside the calendar's years only the fixed solar-date closures are applied.
 - Naver's futures investor numbers carry no unit; they are read as contracts (by size), and the UI says so.
 
 Past days' flows are cached long-term per day, and the page re-fetches every minute or so.
@@ -276,7 +287,7 @@ Stage 8. A Claude scheduled task reads this endpoint and sends its `text` as a C
 | 크론 | 작업·시장별 마지막 실행 실패 (`cron_runs`, schema v10: every authorized cron call is logged) | 주의 |
 | 게이트 | 시스템 조건 충족↔미충족 전환, 목표 진행률 25/50/75/100% 구간, 다음 자본 단계 검토 가능 (see 전업 전환 게이트) | 미충족 전환·목표 도달 주의, 나머지 참고 |
 
-Watched stocks outside the universe have no recorded decisions and are listed in `notes` instead. Holidays are not modeled: when every symbol misses the same session, the price-delay alert says "휴장일이면 무시".
+Watched stocks outside the universe have no recorded decisions and are listed in `notes` instead. The expected session comes from the holiday calendar, so holidays raise no price-delay or decision-record alert; outside the calendar's years the price-delay alert falls back to "휴장일이면 무시".
 
 **De-duplication** (`alert_events`, schema v10; `src/lib/alerts/state.ts`). One row per alert key: first/last detection, `sent_at`, `acked_at`, `resolved_at`. Keys of standing conditions carry no date (a concentration breach is one alert until it clears); one-day transitions (A–F change, 관망 → 매수 검토, budget change, price delay) carry the trade date. Each alert has a discrete `state` (e.g. near/over, the exit reasons); when severity or state changes, the alert is sent again. When a key is no longer detected and its section ran, it is resolved; if it comes back it is new.
 
@@ -327,12 +338,58 @@ Each row shows the current value, met / not met / 판단 불가, and the last 10
 
 Login-protected (운용 menu). Shows the open alerts as of the last detection (most severe first), the recent history of each alert (감지 · 전송 · 확인 · 해소), a 확인 button per alert and 모두 확인 (server actions, the same as `?mark=ack`), 지금 점검 (runs every check and stores the result without marking anything sent), and when the scheduled task last read `/api/alerts` and last marked alerts sent (`alert_feed_state`, schema v11). A feed not read for over 26 hours is highlighted.
 
+## Operations checklist
+
+**Environment variables** (Vercel → Settings → Environment Variables; see Setup for details)
+
+| Variable | Needed for |
+| --- | --- |
+| `DATABASE_URL` | Everything private, the price store, crons, alerts |
+| `APP_PASSWORD` + `AUTH_SECRET` | Login (set both if the URL may be shared) |
+| `CRON_SECRET` | All `/api/cron/*` routes |
+| `ALERTS_TOKEN` | `/api/alerts` (push alerts) |
+| `DART_API_KEY` | Korean disclosures (else 공시 미확인) |
+| `FINNHUB_API_KEY` | US earnings dates (else 미확인) |
+| Worker only: `KIWOOM_APP_KEY`, `KIWOOM_APP_SECRET`, `KIWOOM_ACCOUNT`, `KIWOOM_MODE=mock\|real`, `DATABASE_URL` | The Kiwoom sync worker (`npm run worker`), never on Vercel |
+
+**First deploy**
+
+1. Add the variables above and redeploy. Tables are created on first use (schema v12).
+2. Backfill once against the production database: `DATABASE_URL=… NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts` then `… npx tsx scripts/backfill-prices.ts all` (or let the price crons backfill over a few days).
+3. Open `/alerts` → 지금 점검: the 환경변수 and 크론 rows should be clear.
+4. Log in and fill `/settings` (accounts, balances, risk rules; optionally save funnel cutoffs from `/screener`).
+
+**Crons** (`vercel.json`, all UTC, Mon–Fri unless noted; Vercel sends `Authorization: Bearer $CRON_SECRET`)
+
+| Route | UTC | KST | What |
+| --- | --- | --- | --- |
+| `/api/cron/prices?market=kr&batch=1..4` | 06:40, 06:50, 07:00, 07:10 | 15:40–16:10 | KR daily bars |
+| `/api/cron/record-decisions?market=kr` | 07:30 | 16:30 | KR decision record |
+| `/api/cron/gate` | 07:45 | 16:45 | Account equity snapshot (`/gate`) |
+| `/api/cron/prices?market=us&batch=1..4` | 21:10, 21:20, 21:30, 21:40 | 06:10–06:40 (+1) | US daily bars |
+| `/api/cron/record-decisions?market=us` | 22:00 | 07:00 (+1) | US decision record |
+| `/api/cron/universe?market=kr` / `us` | Sat 23:20 / 23:25 | Sun 08:20 / 08:25 | Universe refresh |
+
+The price routes skip holidays by themselves (expected session from the calendar). On the Hobby plan cron times are accurate only to the hour.
+
+**Worker** (Kiwoom, 일반-시스템): run `npm run worker` on an always-on machine with the worker variables; it syncs every `SYNC_INTERVAL_MIN` minutes during the KRX session (holiday-aware) plus 15:45 and 18:15 KST. Start with `KIWOOM_MODE=mock`, clear the mock data on `/broker`, then switch to `real`. It never places orders.
+
+**Scheduled tasks** (Claude, outside this repo)
+
+- Push alerts: a task reads `GET /api/alerts?token=$ALERTS_TOKEN`, sends `text` as a push and marks them sent (see "Alerts feed").
+- Research notes: one daily task at 07:13 KST rewrites `data/insights/{us,kr}.json` and commits to `main`. Do not create a second one.
+
+**Yearly (December)**: `npm run holidays:update -- <next year> <year after>`, check the KRX year-end and NYSE holiday announcements against the printed checklist, add manual entries (elections, 임시공휴일, 수능 date) to the JSON, run `npm run check:all`, commit.
+
+**Before every commit**: `npm run lint`, `npm run build`, `npm run check:all` (15 checks: rules, the holiday file and the broker end-to-end flow on an embedded database; no network).
+
 ## Develop
 
 ```bash
 npm install
 npm run dev     # http://localhost:3000
 npm run build
+npm run check:all   # every scripts/check-*.ts + holiday file + broker e2e
 ```
 
 Deploys to Vercel with no configuration and no environment variables (the private pages and the daily decision recorder need `DATABASE_URL`, and the recorder also `CRON_SECRET`; see above).

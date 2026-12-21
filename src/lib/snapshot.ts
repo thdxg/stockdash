@@ -1,5 +1,16 @@
 import { type GapStats, type StopCandidate, gapStats, stopCandidates } from "./exits/rules";
 import { swingPoints } from "./swing";
+import {
+  adx,
+  bigVolumeDays,
+  bollinger,
+  breakoutState,
+  candleFacts,
+  rangePosition,
+  type BreakoutState,
+  type CandleFacts,
+  type VolumeDay,
+} from "./chart-facts";
 import { cacheLife, cacheTag } from "next/cache";
 import {
   ASSUMPTIONS_VERSION,
@@ -358,6 +369,18 @@ export type StockDetail = {
   resistance: { price: number; label: string } | null;
   /** Last year's opening gaps (ch27): 손절가 ≠ 체결가. */
   gap: GapStats | null;
+  /** Last confirmed candle: relative size, two kinds of gap, pattern questions, limits (ch04, ch19). */
+  candle: CandleFacts | null;
+  /** Box / breakout state with confirm, invalidation and resistance prices (ch08, ch20). */
+  breakout: BreakoutState;
+  /** High-volume days in the last ~6 months and what followed (ch07). */
+  volumeDays: VolumeDay[];
+  /** Descriptions only (ch15, ch16, ch22): never fed into the decision. */
+  strength: {
+    adx: { adx: number; plusDI: number; minusDI: number } | null;
+    bollinger: ReturnType<typeof bollinger>;
+    range52: number | null; // 0 = 52-week closing low, 1 = high
+  };
 };
 
 /** Full analysis for one ticker, including ones outside the tracked universe. */
@@ -446,5 +469,20 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
     stops: stopCandidates(cb, analysis.close, digits),
     resistance: analysis.firstResistance,
     gap: gapStats(cb),
+    candle: candleFacts(cb, h.currency, analysis.volumeRatio),
+    breakout: breakoutState(
+      cb,
+      [
+        analysis.swingHigh != null ? { price: analysis.swingHigh, label: "직전 스윙 고점" } : null,
+        { price: analysis.high52, label: "52주 종가 고점" },
+        analysis.sma200 != null ? { price: analysis.sma200, label: "200일선" } : null,
+      ].filter((x): x is { price: number; label: string } => x != null),
+    ),
+    volumeDays: bigVolumeDays(cb),
+    strength: {
+      adx: adx(cb),
+      bollinger: bollinger(closes),
+      range52: rangePosition(analysis.close, analysis.low52, analysis.high52),
+    },
   };
 }

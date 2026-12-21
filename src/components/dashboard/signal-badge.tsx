@@ -2,6 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { DECISION_KO, STAGE_KO, STANCE_KO, type Decision, type MarketStage, type Stance } from "@/lib/analysis";
 import type { MaPosition } from "@/lib/ma-position";
+import { LEADERSHIP_KO, type Leadership } from "@/lib/chart-facts";
 
 const decisionStyle: Record<Decision, string> = {
   review: "bg-up/15 text-up border-up/30",
@@ -125,5 +126,21 @@ export function ScoreMeter({ score, className }: { score: number; className?: st
         />
       </div>
     </div>
+  );
+}
+
+const leadershipStyle: Record<Leadership, string> = {
+  sustained: "bg-up/10 text-up border-up/30",
+  eventDriven: "bg-chart-4/10 text-chart-4 border-chart-4/30",
+  none: "text-muted-foreground",
+  unknown: "text-muted-foreground border-dashed",
+};
+
+/** 지속 주도 / 단기 이벤트성 (ch14, ch22): a description of how the strength came, not a rank. */
+export function LeadershipBadge({ id, detail, className }: { id: Leadership; detail?: string; className?: string }) {
+  return (
+    <Badge variant="outline" className={cn("font-normal", leadershipStyle[id], className)} title={detail}>
+      {LEADERSHIP_KO[id]}
+    </Badge>
   );
 }

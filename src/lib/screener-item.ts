@@ -18,6 +18,7 @@ export type ScreenerItem = Pick<
   | "sectorId"
   | "events"
   | "volEventWarning"
+  | "leadership"
 > & {
   rs60: number | null;
   rsN60: number;
@@ -43,6 +44,7 @@ export function toScreenerItem(s: StockAnalysis): ScreenerItem {
     sectorId: s.sectorId,
     events: s.events,
     volEventWarning: s.volEventWarning,
+    leadership: s.leadership,
     rs60: s.rsPct[60],
     typeRun: { days: s.typeHistory.days, capped: s.typeHistory.capped, prev: s.typeHistory.prev, since: s.typeHistory.since },
     rsN60: s.rsN[60],

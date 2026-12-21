@@ -66,6 +66,9 @@ export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis
                 <TableHead className="text-right">초과수익 20일</TableHead>
                 <TableHead className="text-right">초과수익 60일</TableHead>
                 <TableHead className="text-right" title="편입 종목 중 종가 ≥ 20·60·200일선 비율">B20 / B60 / B200</TableHead>
+                <TableHead className="text-right" title="거래대금(20일 합) 상위 1종목이 업종 전체에서 차지하는 비율. 높으면 업종 강세가 한 종목 효과일 수 있음 (제32장)">
+                  상위 1종목 집중도
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -106,6 +109,16 @@ export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis
                       .map((b) => (b.value == null ? "—" : `${Math.round(b.value * 100)}%`))
                       .join(" / ")}
                     <span className="ml-1 text-xs text-muted-foreground">N={s.breadth.universe}</span>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums" title={s.concentration ? `${s.concentration.name} (${s.concentration.symbol})` : undefined}>
+                    {s.concentration ? (
+                      <span className={s.concentration.concentrated ? "font-medium text-chart-4" : undefined}>
+                        {Math.round(s.concentration.share * 100)}%
+                        <span className="ml-1 max-w-24 truncate text-xs text-muted-foreground">{s.concentration.name || s.concentration.symbol}</span>
+                      </span>
+                    ) : (
+                      "—"
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

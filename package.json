@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "worker": "tsx worker/main.ts"
+    "worker": "tsx worker/main.ts",
+    "check:all": "tsx scripts/check-all.ts",
+    "holidays:update": "tsx scripts/update-holidays.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",

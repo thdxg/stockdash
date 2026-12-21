@@ -13,6 +13,9 @@ export function RsTable({ a, inUniverse }: { a: StockAnalysis; inUniverse: boole
         <TableHeader>
           <TableRow>
             <TableHead>기간</TableHead>
+            <TableHead className="text-right" title="종목 자체 수익률 (같은 기간). RS가 양수여도 이 값이 음수면 가격은 하락 중">
+              절대 수익
+            </TableHead>
             <TableHead className="text-right" title="(R_종목 − R_기준) × 100">
               초과수익
             </TableHead>
@@ -31,7 +34,18 @@ export function RsTable({ a, inUniverse }: { a: StockAnalysis; inUniverse: boole
           {RS_WINDOWS.map((w) => (
             <TableRow key={w}>
               <TableCell className="tabular-nums">{w}거래일</TableCell>
-              <TableCell className="text-right tabular-nums">{fmtPp(a.rs[w].excess)}</TableCell>
+              <TableCell className="text-right tabular-nums">{fmtPct(a.rs[w].abs ?? null)}</TableCell>
+              <TableCell className="text-right tabular-nums">
+                {fmtPp(a.rs[w].excess)}
+                {(a.rs[w].excess ?? 0) > 0 && (a.rs[w].abs ?? 0) < 0 && (
+                  <span
+                    className="ml-1 rounded bg-chart-4/15 px-1 text-[10px] text-chart-4"
+                    title="시장보다 덜 하락했을 뿐 가격은 하락 중입니다. RS 양수 ≠ 수익 (제12·25장)"
+                  >
+                    RS≠수익
+                  </span>
+                )}
+              </TableCell>
               <TableCell className="text-right tabular-nums">{fmtPct(a.rs[w].ratio)}</TableCell>
               <TableCell className="text-right tabular-nums">
                 {a.rsPct[w] == null ? "—" : `${fmtNum(a.rsPct[w], 0)} (${a.rsN[w]})`}

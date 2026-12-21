@@ -4,6 +4,9 @@ import { cn } from "@/lib/utils";
 import { primaryLabel } from "@/lib/markets";
 import type { BreadthValue, MarketStage, Regime, SectorAnalysis, StockAnalysis } from "@/lib/analysis";
 import { AssumptionTag, PositionBadge, StageBadge } from "./signal-badge";
+import { MA_SHORT, type MaPositionCode } from "@/lib/ma-position";
+
+const TYPE_ORDER: MaPositionCode[] = ["A", "B", "C", "D", "E", "F", "watch", "ignore", "na"];
 
 // ch10 table: what to examine in each stage, and the failure path to watch.
 const POSTURE: Record<MarketStage, { todo: string; fail: string }> = {
@@ -97,6 +100,14 @@ export function RegimeCard({
             {br.newLows}
             {br.highLowEligible < br.universe ? ` (신고·신저 판정 가능 ${br.highLowEligible}종목)` : ""}
           </p>
+          {br.types && (
+            <p className="text-xs text-muted-foreground tabular-nums" title="종목별 저자의 A~F 위치 유형 분포 (20·60·200일선, 종가 ≥ 이평 = 위). 분포이며 점수가 아님 (제13장)">
+              A~F 분포:{" "}
+              {TYPE_ORDER.filter((k) => br.types?.[k])
+                .map((k) => `${MA_SHORT[k]} ${br.types?.[k]}`)
+                .join(" · ")}
+            </p>
+          )}
         </div>
 
         {regime.volatility && <p className="text-xs text-muted-foreground">{regime.volatility.text}</p>}

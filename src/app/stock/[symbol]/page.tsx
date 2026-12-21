@@ -9,6 +9,7 @@ import { fmtNum, fmtPct, fmtPrice } from "@/lib/format";
 import { DecisionCard } from "@/components/analysis/decision-card";
 import { EventCard } from "@/components/analysis/event-card";
 import { TypeHistoryCard } from "@/components/analysis/type-history-card";
+import { BreakoutCard, CandleCard, ConflictsCard, StrengthCard, VolumeDaysCard } from "@/components/analysis/chart-facts-cards";
 import { durationLabel } from "@/lib/ma-position";
 import { EventBadges } from "@/components/analysis/event-badges";
 import { WatchToggle } from "@/components/analysis/watch-toggle";
@@ -152,7 +153,13 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <PriceChart data={detail.chart} currency={detail.currency} swings={detail.swings} overlay={overlay} />
+            <PriceChart
+              data={detail.chart}
+              currency={detail.currency}
+              swings={detail.swings}
+              overlay={overlay}
+              volumeDays={detail.volumeDays.map((v) => ({ t: v.t, ratio: v.ratio }))}
+            />
           </CardContent>
         </Card>
         <DecisionCard detail={detail} />
@@ -179,8 +186,21 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
 
       <EventCard detail={detail} />
 
+      <p className="text-xs text-muted-foreground">
+        판단(매수 검토·관망·배제와 그 사유)은 위 판정 카드에만 있습니다. 아래 카드는 확정 일봉에서 읽은 관찰 사실이며, 그 자체로 매수·매도
+        신호가 아닙니다 (제1·30장).
+      </p>
+
       <div className="grid gap-4 lg:grid-cols-3">
         <TypeHistoryCard h={a.typeHistory} />
+        <BreakoutCard detail={detail} />
+        <CandleCard c={detail.candle} currency={detail.currency} />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <ConflictsCard a={a} />
+        <VolumeDaysCard days={detail.volumeDays} currency={detail.currency} />
+        <StrengthCard detail={detail} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -225,7 +245,7 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
       <div className="grid gap-4 lg:grid-cols-3">
         <Card>
           <CardHeader>
-            <CardTitle>긍정적 사실</CardTitle>
+            <CardTitle>관찰 사실: 지지하는 쪽</CardTitle>
           </CardHeader>
           <CardContent>
             <ul className="space-y-2 text-sm">
@@ -243,7 +263,7 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>주의할 사실</CardTitle>
+            <CardTitle>관찰 사실: 주의할 쪽</CardTitle>
           </CardHeader>
           <CardContent>
             <ul className="space-y-2 text-sm">
@@ -311,6 +331,7 @@ async function StockDetail({ params }: { params: PageProps<"/stock/[symbol]">["p
             price={a.price}
             currency={detail.currency}
             atr={a.atr14}
+            tradingValue20={a.tradingValue20}
             suggestedStops={suggestedStops}
           />
         </CardContent>

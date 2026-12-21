@@ -45,6 +45,8 @@ export type PositionCalculatorProps = {
   atr?: number | null;
   /** Structural stop candidates (swing low, breakout level, SMA20/60…). */
   suggestedStops?: { label: string; price: number }[];
+  /** Median daily trading value of the last 20 sessions (price × volume): order size vs liquidity (ch07, ch14). */
+  tradingValue20?: number | null;
   /** Optional: settings already loaded on the server. Omit to fetch via server action. */
   settings?: CalculatorSettings | null;
   className?: string;
@@ -55,7 +57,12 @@ const parse = (s: string) => {
   return s.trim() === "" || !Number.isFinite(n) ? null : n;
 };
 
-export function PositionCalculator({ symbol, name, price, currency, atr, suggestedStops = [], settings, className }: PositionCalculatorProps) {
+/** Order value above this share of the 20-day median trading value → market-impact warning (가정값, ch14). */
+const IMPACT_WARN_PCT = 1;
+/** "불리" slippage scenario = this multiple of the default slippage (가정값, ch28 비용 시나리오). */
+const ADVERSE_SLIP_MULT = 3;
+
+export function PositionCalculator({ symbol, name, price, currency, atr, suggestedStops = [], settings, className, tradingValue20 }: PositionCalculatorProps) {
   const [loaded, setLoaded] = useState<CalculatorSettings | null | undefined>(settings);
   useEffect(() => {
     if (settings !== undefined) return;
@@ -91,6 +98,7 @@ export function PositionCalculator({ symbol, name, price, currency, atr, suggest
       currency={currency}
       atr={atr ?? null}
       suggestedStops={suggestedStops}
+      tradingValue20={tradingValue20 ?? null}
       settings={s}
       className={className}
     />
@@ -106,6 +114,7 @@ function CalculatorBody({
   suggestedStops,
   settings,
   className,
+  tradingValue20,
 }: Omit<PositionCalculatorProps, "settings" | "atr"> & { atr: number | null; settings: CalculatorSettings | null; suggestedStops: { label: string; price: number }[] }) {
   const market = marketOf(symbol);
   const costs = settings?.costs ?? DEFAULT_SETTINGS.costs[market];
@@ -132,6 +141,7 @@ function CalculatorBody({
   const [stopReason, setStopReason] = useState(firstStop?.label ?? "");
   const [target, setTarget] = useState("");
   const [includeCosts, setIncludeCosts] = useState(true);
+  const [customSlip, setCustomSlip] = useState("");
   const [saving, startSaving] = useTransition();
   const [saved, setSaved] = useState<{ ok: boolean; msg: string; id?: string } | null>(null);
 
@@ -153,6 +163,23 @@ function CalculatorBody({
     target: parse(target),
   };
   const r = positionSize({ ...base, entry: e });
+  // Slippage scenarios (ch28): the same stop with no, default and adverse slippage on both legs.
+  const slipCost = (slip: number) => (e * (2 * costs.commissionPct + 2 * slip + costs.sellTaxPct)) / 100;
+  const cs = parse(customSlip);
+  const slipRows = [
+    { label: "슬리피지 0", slip: 0 },
+    { label: `기본 ${costs.slippagePct}%`, slip: costs.slippagePct },
+    { label: `불리 ${+(costs.slippagePct * ADVERSE_SLIP_MULT).toFixed(3)}%`, slip: costs.slippagePct * ADVERSE_SLIP_MULT },
+    ...(cs != null && cs >= 0 ? [{ label: `직접 ${cs}%`, slip: cs }] : []),
+  ].map((x) => {
+    const res = positionSize({ ...base, entry: e, costPerShare: slipCost(x.slip) });
+    const g = base.target != null ? base.target - e - slipCost(x.slip) : null;
+    const l = res.perShareRisk;
+    return { ...x, qty: res.refusal ? 0 : res.qty, loss: res.plannedLoss, rr: g != null && l > 0 ? g / l : null };
+  });
+  // Break-even win rate p* = L / (G + L) = 1 / (1 + R) (ch28): what the plan needs before it pays.
+  const breakEven = r.rr != null && r.rr > 0 ? 1 / (1 + r.rr) : null;
+  const impactPct = tradingValue20 && r.positionValue > 0 ? (r.positionValue / tradingValue20) * 100 : null;
   const pe = parse(plannedEntry);
   const chase = pe && pe > 0 && e > pe ? chaseCheck({ ...base, costPerShare: 0 }, pe, e) : null;
   const gaps = r.qty > 0 ? gapScenarios(e, st, r.qty, atr) : [];
@@ -288,12 +315,58 @@ function CalculatorBody({
               <Stat k="계좌 위험" v={fmtP(r.accountRiskPct, 2)} />
               <Stat k="손절 거리" v={fmtP(r.stopDistancePct)} />
               <Stat k="손익비 (가격)" v={r.rr != null ? `${r.rr.toFixed(2)} : 1` : "목표 미입력"} />
+              <Stat
+                k={<>손익분기 승률 p* <span className="text-[10px]">L÷(G+L)</span></>}
+                v={breakEven != null ? fmtP(breakEven * 100, 0) : "목표 미입력"}
+              />
+              <Stat
+                k={<>주문금액 ÷ 20일 거래대금 <Assumption /></>}
+                v={impactPct != null ? <span className={impactPct >= IMPACT_WARN_PCT ? "text-down" : undefined}>{fmtP(impactPct, 2)}</span> : "—"}
+              />
               <Stat k="손절 거리 / ATR(14)" v={r.stopInAtr != null ? `${r.stopInAtr.toFixed(2)} ATR` : "—"} />
               <Stat
                 k={<>진입가 − {base.atrMultiple}×ATR <span className="text-[10px]">(비교용)</span></>}
                 v={r.atrStop != null ? fmtPx(r.atrStop, currency) : "—"}
               />
             </dl>
+            {impactPct != null && impactPct >= IMPACT_WARN_PCT && (
+              <p className="flex gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> 주문금액이 하루 거래대금(20일 중앙값)의 {fmtP(impactPct, 1)}입니다 (참고 기준{" "}
+                {IMPACT_WARN_PCT}%, 가정값). 내 주문이 가격을 움직이거나 손절 때 원하는 가격에 못 나올 수 있습니다 — 수량을 줄이거나 나눠서 체결하세요.
+              </p>
+            )}
+            <div className="rounded-md border p-2.5 text-xs">
+              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium">
+                  슬리피지 시나리오 (매수·매도 양쪽, 수수료·세금 포함) <Assumption />
+                </p>
+                <label className="flex items-center gap-1 text-muted-foreground">
+                  직접 입력 %
+                  <Input inputMode="decimal" value={customSlip} onChange={(ev) => setCustomSlip(ev.target.value)} className="h-7 w-16 tabular-nums" placeholder="—" />
+                </label>
+              </div>
+              <table className="w-full tabular-nums">
+                <thead className="text-muted-foreground">
+                  <tr>
+                    <th className="text-left font-normal">시나리오</th>
+                    <th className="text-right font-normal">수량</th>
+                    <th className="text-right font-normal">계획 손실</th>
+                    <th className="text-right font-normal">손익비</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {slipRows.map((x) => (
+                    <tr key={x.label}>
+                      <td>{x.label}</td>
+                      <td className="text-right">{fmtQty(x.qty)}주</td>
+                      <td className="text-right">{money(x.loss)}</td>
+                      <td className="text-right">{x.rr != null ? `${x.rr.toFixed(2)} : 1` : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-1 text-muted-foreground">비용이 커질수록 같은 위험 예산에서 수량이 줄고 손익비가 나빠집니다. 유동성이 낮을수록 불리 시나리오를 기준으로 보세요.</p>
+            </div>
             {gaps.length > 0 && (
               <div className="rounded-md bg-muted/60 p-2.5 text-xs">
                 <p className="mb-1 font-medium">갭 시나리오 — 손절가보다 불리하게 체결되면</p>
