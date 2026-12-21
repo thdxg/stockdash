@@ -11,6 +11,8 @@ import {
   type CandleFacts,
   type VolumeDay,
 } from "./chart-facts";
+import { cache } from "react";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { cacheLife, cacheTag } from "next/cache";
 import {
   ASSUMPTIONS_VERSION,
@@ -84,13 +86,29 @@ function indexStates(cfg: MarketConfig, results: Map<string, History>): IndexSta
  *
  * `remote`: plain `use cache` is per-instance memory, which on Vercel is mostly
  * cold, so most page loads recomputed the whole snapshot (12–19 s). The remote
- * entry (~0.5 MB per market) is shared by every instance and deploy.
+ * entry is shared by every instance and deploy, but holds at most 2 MB, and the
+ * full-universe snapshot is 2.4 MB (KR) / 3.3 MB (US) as JSON, so the store
+ * refused it (413) and nothing was cached. It is stored gzipped (~0.6 / 0.9 MB
+ * in base64) and unpacked per request (tens of ms); `cache` dedupes per render.
  */
-export async function getSnapshot(marketId: MarketId): Promise<Snapshot> {
+export const getSnapshot = cache(async (marketId: MarketId): Promise<Snapshot> => unpackSnapshot(await getPackedSnapshot(marketId)));
+
+async function getPackedSnapshot(marketId: MarketId): Promise<string> {
   "use cache: remote";
   cacheLife("hours");
   cacheTag("market", `market:${marketId}`);
-  return computeSnapshot(marketId);
+  return packSnapshot(await computeSnapshot(marketId));
+}
+
+// JSON would turn NaN/±Infinity into null; tag them so they survive the trip.
+const NONFINITE = "__nonfinite";
+function packSnapshot(s: Snapshot): string {
+  const json = JSON.stringify(s, (_k, v) => (typeof v === "number" && !Number.isFinite(v) ? { [NONFINITE]: String(v) } : v));
+  return gzipSync(json).toString("base64");
+}
+function unpackSnapshot(packed: string): Snapshot {
+  const json = gunzipSync(Buffer.from(packed, "base64")).toString("utf8");
+  return JSON.parse(json, (_k, v) => (v && typeof v === "object" && NONFINITE in v ? Number(v[NONFINITE]) : v)) as Snapshot;
 }
 
 /** What the snapshot was computed over (ch12 선정 흐름의 모집단). */
