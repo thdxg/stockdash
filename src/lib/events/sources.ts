@@ -123,7 +123,8 @@ export async function naverManagedCodes(dateKey: string): Promise<string[]> {
 
 type NaverBasic = { tradeStopType?: { name?: string }; tradableStatus?: string };
 
-/** True when Naver reports the stock as halted (매매거래정지). */
+/** True when Naver reports the stock as halted (매매거래정지). `dateKey` only keys the cache per day. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export async function naverHalted(code: string, dateKey: string): Promise<boolean> {
   "use cache";
   cacheLife("days");
