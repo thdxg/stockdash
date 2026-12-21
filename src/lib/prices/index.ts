@@ -9,6 +9,7 @@ import type { MarketId } from "../universe";
 import { PRICE_ASSUMED, expectedSessionDate } from "./ingest";
 import { liveQuotes, type LiveQuote } from "./live";
 import { readBars } from "./store";
+import { lastClosedSession } from "../calendar";
 
 export { PRICE_ASSUMED, runIngest, expectedSessionDate } from "./ingest";
 
@@ -72,4 +73,34 @@ export async function loadStoredHistories(market: MarketId, symbols: string[], n
     });
   }
   return { histories, missing, stale, latestD, live: live.m, liveError: live.err };
+}
+
+/**
+ * One symbol's stored bars as a History, only when they are final: the session is
+ * closed, past the close buffer, and the store holds the last closed session. Then
+ * a live fetch would return the same bars (and the snapshot analysed these), so
+ * the stock page reads them instead of waiting on Naver/Yahoo. null otherwise
+ * (session open, not stored, or lagging): callers fetch live.
+ */
+export async function storedFinalHistory(symbol: string, now = new Date()): Promise<History | null> {
+  const session = sessionFor(symbol);
+  if (!session || !dbStatus().ok || isSessionOpen(session, now)) return null;
+  const market = session.market;
+  const expected = expectedSessionDate(market, now);
+  if (lastClosedSession(market, now) !== expected) return null; // inside the close buffer
+  const fromD = addDays(expected, -Math.round(PRICE_ASSUMED.years * 365.25) - 7);
+  const s = (await readBars([symbol], fromD)).get(symbol);
+  if (!s || s.bars.length === 0 || !s.lastD || s.lastD < expected) return null;
+  const bars = s.bars.map(({ t, o, h, l, c, v }) => ({ t, o, h, l, c, v }));
+  const last = bars[bars.length - 1];
+  return {
+    symbol,
+    name: s.name || symbol,
+    currency: s.currency || (market === "kr" ? "KRW" : "USD"),
+    exchange: s.exchange,
+    price: last.c,
+    marketTime: last.t,
+    bars,
+    provisional: false,
+  };
 }

@@ -38,7 +38,7 @@ import {
   type StockAnalysis,
 } from "./analysis";
 import { FUNNEL_ASSUMED, funnelRow, preEventSurvivors, type FunnelRow } from "./funnel";
-import { loadStoredHistories } from "./prices";
+import { loadStoredHistories, storedFinalHistory } from "./prices";
 import { loadUniverse, resolveSectors, universeCounts } from "./stock-universe";
 import { confirmedBars, fetchHistory, fetchMany, type History } from "./market-data";
 import { smaSeries, volatility } from "./indicators";
@@ -514,30 +514,65 @@ export type StockDetail = {
   };
 };
 
-/** Full analysis for one ticker, including ones outside the tracked universe. */
+/** Index and sector ETF histories for the stock pages, shared across stocks and instances. */
+async function sharedHistory(symbol: string): Promise<History> {
+  "use cache: remote";
+  cacheLife("hours");
+  cacheTag("market");
+  return fetchHistory(symbol, "2y");
+}
+
+/**
+ * Full analysis for one ticker, including ones outside the tracked universe.
+ *
+ * `remote`: shared by every instance (per-instance memory was mostly cold). Outside
+ * the session the stock's own bars come from the price store when they are final
+ * (the bars the stored snapshot analysed); the index and sector ETF histories go
+ * through a shared cache, and everything starts at once.
+ */
 export async function getStockDetail(symbol: string): Promise<StockDetail | null> {
-  "use cache";
+  "use cache: remote";
   cacheLife("hours");
   cacheTag("market", `stock:${symbol}`, `stocks:${marketForSymbol(symbol).id}`);
+  const t0 = Date.now();
+
+  const cfg = marketForSymbol(symbol);
+  const b = benchmarkFor(cfg, symbol);
+  let source = "stored";
+  const own = storedFinalHistory(symbol)
+    .catch(() => null)
+    .then((stored) => {
+      if (stored) return stored;
+      source = "live";
+      return fetchHistory(symbol, "2y");
+    });
+  const universe = loadUniverse(cfg.id);
+  const snapshotP = getSnapshot(cfg.id);
+  const benchP = sharedHistory(b.symbol).catch(() => undefined);
+  // The sector is known before the stock's bars arrive (universe member, else curated list).
+  const defP = universe.then((u) => {
+    const m = u.members.find((x) => x.symbol === symbol);
+    return { member: m, def: (m?.sectorId ? cfg.sectors.find((x) => x.id === m.sectorId) : undefined) ?? sectorOf(cfg, symbol) };
+  });
+  const etfP = defP.then(({ def }) => (def ? sharedHistory(def.etf).catch(() => undefined) : undefined));
+  // Settle the background fetches whatever happens to the stock's own fetch.
+  for (const p of [snapshotP, benchP, etfP]) p.catch(() => {});
 
   let h: History;
   try {
-    h = await fetchHistory(symbol, "2y");
+    h = await own;
   } catch {
     return null;
   }
-  const cfg = marketForSymbol(h.symbol);
-  const b = benchmarkFor(cfg, h.symbol);
-  const member = (await loadUniverse(cfg.id)).members.find((m) => m.symbol === h.symbol);
-  const def = (member?.sectorId ? cfg.sectors.find((s) => s.id === member.sectorId) : undefined) ?? sectorOf(cfg, h.symbol);
+  const { member, def } = await defP;
   const stockName = member?.name || cfg.names?.[h.symbol] || h.name;
   const [benchFetched, snapshot, etf, events] = await Promise.all([
-    fetchHistory(b.symbol, "2y").catch(() => undefined),
-    getSnapshot(cfg.id),
-    def ? fetchHistory(def.etf, "2y").catch(() => undefined) : Promise.resolve(undefined),
+    benchP,
+    snapshotP,
+    etfP,
     getEventsSafe(cfg.id, [{ symbol: h.symbol, name: stockName, bars: confirmedBars(h).length }]).then((r) => r[h.symbol]),
   ]);
-  const bench = benchFetched ?? (await fetchHistory(cfg.benchmark, "2y").catch(() => undefined));
+  const bench = benchFetched ?? (await sharedHistory(cfg.benchmark).catch(() => undefined));
   const benchLabel = benchFetched ? b.label : cfg.benchmarkLabel;
   const sec = def ? snapshot.sectors.find((s) => s.id === def.id) : undefined;
   const index =
@@ -582,6 +617,7 @@ export async function getStockDetail(symbol: string): Promise<StockDetail | null
   const swings = swingPoints(cb)
     .filter((p) => p.t >= firstT)
     .map((p) => ({ t: p.t, kind: p.kind, price: p.price, confirmed: p.confirmed }));
+  console.log(`[stock] ${symbol} built in ${Date.now() - t0} ms (bars: ${source}${h.provisional ? ", provisional" : ""})`);
   return {
     analysis,
     benchmarkLabel: benchLabel,
