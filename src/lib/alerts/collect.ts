@@ -143,7 +143,7 @@ async function watchSection(notes: string[]): Promise<Alert[]> {
       `SELECT * FROM (
          SELECT symbol, market, trade_date, decision, wait_flags, close,
                 row_number() OVER (PARTITION BY market, symbol ORDER BY trade_date DESC) AS rn
-           FROM decision_snapshots WHERE symbol IN (SELECT jsonb_array_elements_text($1::jsonb))
+           FROM decision_snapshots WHERE symbol IN (SELECT jsonb_array_elements_text($1::text::jsonb))
        ) t WHERE rn <= 2`,
       [JSON.stringify(symbols)],
     ),

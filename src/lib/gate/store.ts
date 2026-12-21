@@ -58,7 +58,7 @@ export async function upsertGateRecord(r: GateRecord, data: Record<string, unkno
   const db = await getDb();
   await db.query(
     `INSERT INTO gate_snapshots (d, all_met, progress_pct, stage_index, next_stage_ready, data, assumptions_version, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, now())
+     VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, $7, now())
      ON CONFLICT (d) DO UPDATE SET all_met = EXCLUDED.all_met, progress_pct = EXCLUDED.progress_pct, stage_index = EXCLUDED.stage_index,
        next_stage_ready = EXCLUDED.next_stage_ready, data = EXCLUDED.data, assumptions_version = EXCLUDED.assumptions_version, created_at = now()`,
     [r.date, r.allMet, r.progressPct, r.stageIndex, r.nextStageReady, JSON.stringify({ conditions: r.conditions, ...data }), r.version],
