@@ -145,7 +145,7 @@ export async function listLookThrough(): Promise<StoredLookThrough[]> {
 export async function saveAuto(symbol: string, name: string, r: { auto: LookThrough | null; error: string | null; notEtf?: boolean }) {
   const db = await getDb();
   await db.query(
-    `INSERT INTO etf_lookthrough (symbol, name, auto, auto_fetched_at, auto_error, updated_at) VALUES ($1, $2, $3::jsonb, now(), $4, now())
+    `INSERT INTO etf_lookthrough (symbol, name, auto, auto_fetched_at, auto_error, updated_at) VALUES ($1, $2, $3::text::jsonb, now(), $4, now())
      ON CONFLICT (symbol) DO UPDATE SET name = EXCLUDED.name,
        auto = CASE WHEN $4::text IS NULL THEN EXCLUDED.auto ELSE etf_lookthrough.auto END,
        auto_fetched_at = now(), auto_error = $4, updated_at = now()`,
@@ -156,7 +156,7 @@ export async function saveAuto(symbol: string, name: string, r: { auto: LookThro
 export async function saveManual(symbol: string, name: string, m: ManualLookThrough | null, q?: Queryable) {
   const db = q ?? (await getDb());
   await db.query(
-    `INSERT INTO etf_lookthrough (symbol, name, manual, updated_at) VALUES ($1, $2, $3::jsonb, now())
+    `INSERT INTO etf_lookthrough (symbol, name, manual, updated_at) VALUES ($1, $2, $3::text::jsonb, now())
      ON CONFLICT (symbol) DO UPDATE SET manual = EXCLUDED.manual, name = CASE WHEN EXCLUDED.name = '' THEN etf_lookthrough.name ELSE EXCLUDED.name END, updated_at = now()`,
     [symbol, name, m ? JSON.stringify(m) : null],
   );

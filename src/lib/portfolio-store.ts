@@ -64,7 +64,7 @@ export async function getSettings(): Promise<Settings> {
 export async function saveSettings(s: Settings, q?: Queryable) {
   const db = q ?? (await getDb());
   await db.query(
-    `INSERT INTO settings (id, data, updated_at) VALUES (1, $1::jsonb, now())
+    `INSERT INTO settings (id, data, updated_at) VALUES (1, $1::text::jsonb, now())
      ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
     [JSON.stringify(mergeSettings(s))],
   );
@@ -133,10 +133,10 @@ function planValues(p: Plan): unknown[] {
   ];
 }
 
-const JSONB_COLS = new Set(["checklist", "targets", "scenarios", "stop_history", "rule_flags", "tags", "data", "executions"]);
+const JSONB_COLS = new Set(["checklist", "targets", "scenarios", "stop_history", "exit_plan", "hold_card", "rule_flags", "tags", "data", "executions"]);
 const TS_COLS = new Set(["created_at", "updated_at", "added_at"]);
 const placeholders = (cols: readonly string[]) =>
-  cols.map((c, i) => `$${i + 1}${JSONB_COLS.has(c) ? "::jsonb" : TS_COLS.has(c) ? "::timestamptz" : ""}`).join(", ");
+  cols.map((c, i) => `$${i + 1}${JSONB_COLS.has(c) ? "::text::jsonb" : TS_COLS.has(c) ? "::timestamptz" : ""}`).join(", ");
 export const upsertSql = (table: string, cols: readonly string[], key = "id") =>
   `INSERT INTO ${table} (${cols.join(", ")}) VALUES (${placeholders(cols)})
    ON CONFLICT (${key}) DO UPDATE SET ${cols.filter((c) => c !== key && c !== "created_at").map((c) => `${c} = EXCLUDED.${c}`).join(", ")}`;

@@ -7,8 +7,25 @@
 // Only parameterized queries ($1, $2…) go through `query`. Never interpolate user
 // input into SQL text. Personal data is always read at request time: nothing in
 // here may be called from inside a 'use cache' scope.
+//
+// jsonb parameters: pass `JSON.stringify(value)` and cast the placeholder
+// `$n::text::jsonb`. With a bare `$n::jsonb` (or an uncast `$n` into a jsonb
+// column) the `postgres` driver types the parameter as jsonb and JSON-encodes
+// the string again, so Postgres stores a JSON *string* scalar instead of the
+// object. PGlite stores the object either way. Rows written before this rule
+// may still hold string scalars, so readers parse strings (`typeof v ===
+// "string" ? JSON.parse(v) : v`) and SQL that looks inside a stored value goes
+// through `jsonbValue(col)`.
 
 import { SCHEMA_VERSION, MIGRATIONS } from "./schema";
+
+/**
+ * SQL expression for a jsonb column's value that also unwraps legacy rows
+ * stored as a JSON string scalar holding the encoded value (see note above).
+ * `col` must be a trusted column name, never user input.
+ */
+export const jsonbValue = (col: string) =>
+  `(CASE WHEN jsonb_typeof(${col}) = 'string' THEN (${col} #>> '{}')::jsonb ELSE ${col} END)`;
 
 export type Row = Record<string, unknown>;
 

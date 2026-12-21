@@ -106,7 +106,7 @@ export async function upsertDcaPlan(d: DcaPlan, q?: Queryable) {
   const db = q ?? (await getDb());
   await db.query(
     `INSERT INTO irp_dca_plans (id, name, total_amount, rounds, start_date, interval, executions, note, status, created_at, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10::timestamptz, $11::timestamptz)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9, $10::timestamptz, $11::timestamptz)
      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, total_amount = EXCLUDED.total_amount, rounds = EXCLUDED.rounds,
        start_date = EXCLUDED.start_date, interval = EXCLUDED.interval, executions = EXCLUDED.executions, note = EXCLUDED.note,
        status = EXCLUDED.status, updated_at = EXCLUDED.updated_at`,

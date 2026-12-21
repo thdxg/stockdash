@@ -159,7 +159,7 @@ export async function saveRun(r: PriceRun) {
   const db = await getDb();
   await db.query(
     `INSERT INTO price_runs (id, market, started_at, duration_ms, targets, processed, ok, failed, backfilled, rebackfilled, remaining, errors)
-     VALUES ($1, $2, to_timestamp($3 / 1000.0), $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+     VALUES ($1, $2, to_timestamp($3 / 1000.0), $4, $5, $6, $7, $8, $9, $10, $11, $12::text::jsonb)`,
     [r.id, r.market, r.startedAt, r.durationMs, r.targets, r.processed, r.ok, r.failed, r.backfilled, r.rebackfilled, r.remaining, JSON.stringify(r.errors.slice(0, 30))],
   );
 }

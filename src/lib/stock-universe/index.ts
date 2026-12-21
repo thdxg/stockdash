@@ -65,16 +65,25 @@ export async function buildUniverse(market: MarketId, asOf: string): Promise<Uni
   return { members, notes, ms: Date.now() - t0 };
 }
 
-/** Multi-row insert in chunks (parameterized). */
-export async function insertRows(q: Queryable, sql: (values: string) => string, rows: unknown[][], chunk = 200) {
+/**
+ * Multi-row insert in chunks (parameterized). `casts[i]` is appended to column
+ * i's placeholder, e.g. "::text::jsonb" for a jsonb column (see db/client.ts).
+ */
+export async function insertRows(
+  q: Queryable,
+  sql: (values: string) => string,
+  rows: unknown[][],
+  chunk = 200,
+  casts: (string | undefined)[] = [],
+) {
   for (let i = 0; i < rows.length; i += chunk) {
     const part = rows.slice(i, i + chunk);
     const params: unknown[] = [];
     const values = part
       .map((r) => {
-        const ph = r.map((v) => {
+        const ph = r.map((v, j) => {
           params.push(v);
-          return `$${params.length}`;
+          return `$${params.length}${casts[j] ?? ""}`;
         });
         return `(${ph.join(", ")})`;
       })
@@ -91,9 +100,11 @@ export async function saveUniverse(market: MarketId, r: UniverseRefresh, asOf: s
       tx,
       (v) => `INSERT INTO universe_members (market, symbol, name, sources, sector_id, industry, sector_basis, common, as_of) VALUES ${v}`,
       r.members.map((m) => [market, m.symbol, m.name, JSON.stringify(m.sources), m.sectorId, m.industry, m.sectorBasis, m.common, m.asOf]),
+      200,
+      [undefined, undefined, undefined, "::text::jsonb"],
     );
     await tx.query(
-      `INSERT INTO universe_meta (market, as_of, counts, notes, refreshed_at) VALUES ($1, $2, $3, $4, now())
+      `INSERT INTO universe_meta (market, as_of, counts, notes, refreshed_at) VALUES ($1, $2, $3::text::jsonb, $4::text::jsonb, now())
        ON CONFLICT (market) DO UPDATE SET as_of = EXCLUDED.as_of, counts = EXCLUDED.counts, notes = EXCLUDED.notes, refreshed_at = now()`,
       [market, asOf, JSON.stringify(universeCounts(r.members)), JSON.stringify(r.notes)],
     );
