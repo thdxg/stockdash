@@ -22,6 +22,11 @@ export type SymbolState = {
   rebackfills: number;
 };
 
+// Symbol lists go in as one JSON text parameter cast `$1::text::jsonb`. A bare
+// `$1::jsonb` lets the `postgres` driver type the parameter as jsonb and
+// JSON-encode the already-stringified array again, so Postgres sees a string
+// scalar ("cannot extract elements from a scalar").
+
 const ms = (v: unknown) => (v == null ? null : new Date(v as string).getTime());
 const str = (v: unknown) => (v == null ? null : String(v));
 
@@ -29,7 +34,7 @@ export async function loadStates(symbols: string[]): Promise<Map<string, SymbolS
   const out = new Map<string, SymbolState>();
   if (!symbols.length) return out;
   const db = await getDb();
-  const rows = await db.query(`SELECT * FROM price_symbols WHERE symbol IN (SELECT jsonb_array_elements_text($1::jsonb))`, [JSON.stringify(symbols)]);
+  const rows = await db.query(`SELECT * FROM price_symbols WHERE symbol IN (SELECT jsonb_array_elements_text($1::text::jsonb))`, [JSON.stringify(symbols)]);
   for (const r of rows)
     out.set(String(r.symbol), {
       symbol: String(r.symbol),
@@ -186,9 +191,9 @@ export async function readBars(symbols: string[], fromD: string): Promise<Map<st
   if (!symbols.length) return out;
   const db = await getDb();
   const [meta, rows] = await Promise.all([
-    db.query(`SELECT symbol, name, currency, exchange, last_d FROM price_symbols WHERE symbol IN (SELECT jsonb_array_elements_text($1::jsonb)) AND bars > 0`, [JSON.stringify(symbols)]),
+    db.query(`SELECT symbol, name, currency, exchange, last_d FROM price_symbols WHERE symbol IN (SELECT jsonb_array_elements_text($1::text::jsonb)) AND bars > 0`, [JSON.stringify(symbols)]),
     db.query<{ symbol: string; d: string; t: number; o: number; h: number; l: number; c: number; v: number }>(
-      `SELECT symbol, d, t, o, h, l, c, v FROM price_bars WHERE symbol IN (SELECT jsonb_array_elements_text($1::jsonb)) AND d >= $2 ORDER BY symbol, d`,
+      `SELECT symbol, d, t, o, h, l, c, v FROM price_bars WHERE symbol IN (SELECT jsonb_array_elements_text($1::text::jsonb)) AND d >= $2 ORDER BY symbol, d`,
       [JSON.stringify(symbols), fromD],
     ),
   ]);
