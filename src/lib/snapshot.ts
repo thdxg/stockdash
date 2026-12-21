@@ -104,7 +104,13 @@ async function getPackedSnapshot(marketId: MarketId): Promise<string> {
 const NONFINITE = "__nonfinite";
 function packSnapshot(s: Snapshot): string {
   const json = JSON.stringify(s, (_k, v) => (typeof v === "number" && !Number.isFinite(v) ? { [NONFINITE]: String(v) } : v));
-  return gzipSync(json).toString("base64");
+  const packed = gzipSync(json).toString("base64");
+  // Once per cache fill: the remote cache refuses entries over 2 MB (413), so log what we store.
+  const fields: Record<string, number> = {};
+  for (const st of s.stocks) for (const [k, v] of Object.entries(st)) fields[k] = (fields[k] ?? 0) + (JSON.stringify(v)?.length ?? 0);
+  const top = Object.entries(fields).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${k}=${Math.round(n / 1024)}K`).join(" ");
+  console.log(`[snapshot] ${s.marketId} stocks=${s.stocks.length} json=${(json.length / 1048576).toFixed(2)}MB packed=${(packed.length / 1048576).toFixed(2)}MB top: ${top}`);
+  return packed;
 }
 function unpackSnapshot(packed: string): Snapshot {
   const json = gunzipSync(Buffer.from(packed, "base64")).toString("utf8");
