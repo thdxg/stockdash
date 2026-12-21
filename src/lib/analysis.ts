@@ -1016,8 +1016,14 @@ export function analyzeStock(
 
 // ---------------------------------------------------------------- events (read from the outside layer)
 
-const barDate = (t: number, currency: string) =>
-  new Date(t * 1000).toLocaleDateString("en-CA", { timeZone: currency === "KRW" ? "Asia/Seoul" : "America/New_York" });
+// One formatter per zone: toLocaleDateString builds a new one per call, which
+// over ~2 years of bars × the whole stored universe took most of the snapshot
+// time and pushed the decision recorder past its 60 s limit.
+const dayFormat = {
+  KRW: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }),
+  other: new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }),
+};
+const barDate = (t: number, currency: string) => (currency === "KRW" ? dayFormat.KRW : dayFormat.other).format(new Date(t * 1000));
 
 /** Places the events layer's facts on this stock's confirmed trading days. */
 export function summarizeEvents(h: History, ev: StockEvents): EventSummary {
