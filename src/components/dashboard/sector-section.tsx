@@ -12,14 +12,16 @@ import { Delta } from "./delta";
 import { SectorChart } from "./sector-chart";
 import { AssumptionTag, PositionBadge, ScoreMeter, StanceBadge } from "./signal-badge";
 
+type Win = 5 | 20 | 60;
+
 export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis[]; benchLabel: string }) {
-  const [win, setWin] = useState<"20" | "60">("60");
+  const [win, setWin] = useState<Win>(60);
   const [view, setView] = useState<"chart" | "table">("chart");
   const rows = sectors.map((s) => ({
     name: s.name,
     etf: s.etf,
     score: s.score,
-    rs: s.rs[win === "20" ? 20 : 60].excess ?? 0,
+    rs: s.rs[win].excess ?? 0,
   }));
 
   return (
@@ -34,8 +36,9 @@ export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis
           넘어갈 이유입니다.
         </CardDescription>
         <div className="flex flex-wrap gap-2 pt-2">
-          <Tabs value={win} onValueChange={(v) => setWin(v as "20" | "60")}>
+          <Tabs value={String(win)} onValueChange={(v) => setWin(Number(v) as Win)}>
             <TabsList>
+              <TabsTrigger value="5">5거래일</TabsTrigger>
               <TabsTrigger value="20">20거래일</TabsTrigger>
               <TabsTrigger value="60">60거래일</TabsTrigger>
             </TabsList>
@@ -47,6 +50,12 @@ export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis
             </TabsList>
           </Tabs>
         </div>
+        {win === 5 && (
+          <p className="pt-1 text-xs text-muted-foreground">
+            5거래일만 강한 업종은 관찰 단계입니다. 20·60거래일 상대강도와 편입 종목 참여도(B20·B60)가 함께 개선되는지 확인하세요. 5거래일
+            값은 업종 점수에 반영되지 않습니다.
+          </p>
+        )}
       </CardHeader>
       <CardContent>
         {view === "chart" ? (
@@ -63,6 +72,7 @@ export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis
                 <TableHead className="text-right">1일</TableHead>
                 <TableHead className="text-right">20일</TableHead>
                 <TableHead className="text-right">60일</TableHead>
+                <TableHead className="text-right">초과수익 5일</TableHead>
                 <TableHead className="text-right">초과수익 20일</TableHead>
                 <TableHead className="text-right">초과수익 60일</TableHead>
                 <TableHead className="text-right" title="편입 종목 중 종가 ≥ 20·60·200일선 비율">B20 / B60 / B200</TableHead>
@@ -102,6 +112,7 @@ export function SectorSection({ sectors, benchLabel }: { sectors: SectorAnalysis
                   <TableCell className="text-right"><Delta value={s.change1d} /></TableCell>
                   <TableCell className="text-right"><Delta value={s.change1m} /></TableCell>
                   <TableCell className="text-right"><Delta value={s.change3m} /></TableCell>
+                  <TableCell className="text-right tabular-nums">{fmtPp(s.rs[5].excess)}</TableCell>
                   <TableCell className="text-right tabular-nums">{fmtPp(s.rs[20].excess)}</TableCell>
                   <TableCell className="text-right tabular-nums">{fmtPp(s.rs[60].excess)}</TableCell>
                   <TableCell className="text-right tabular-nums">
