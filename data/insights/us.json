@@ -1,7 +1,8 @@
 {
-  "generatedAt": "2026-12-22T07:20:00+09:00",
+  "generatedAt": "2026-12-22T19:40:00+09:00",
   "summary": "S&P 500은 21일(월) 7,349.16(+0.66%, +47.83p)으로 마감하며 4거래일 연속 올랐습니다. AP는 10월 초 사상 최고치 이후 가장 긴 연속 상승이라고 전했습니다. 나스닥은 25,017.28(+0.52%), 다우는 49,799.83(+0.45%)입니다. 상승의 대부분(66bp 중 약 56bp)을 대형 기술주 6개가 만들었고, 반도체 장비주와 필수소비재(XLP -2.1%)는 내렸습니다. 소수 종목에 기댄 상승이라 시장 폭이 넓어지는지가 확인 포인트입니다. 10년물 금리는 약 5.01%로 5%를 넘었고 VIX는 17.00입니다. 휴일로 짧아진 이번 주는 23일 PCE·GDP, 24일 조기 폐장, 25일 휴장이 이어집니다.",
   "marketNotes": [
+    "22일(화) 개장 전: 미국 의회가 중국에 대한 첨단 AI 반도체 수출 통제를 강화하는 법안을 통과시켰습니다(하원 만장일치, 대통령 서명 전). 시간외 거래에서 엔비디아·AMD가 4% 넘게, 마이크론·ASML이 3% 넘게 내렸다는 보도가 나왔고, 한국시간 19시30분경 나스닥100 선물은 약 -1.2%, S&P 500 선물은 약 -0.4%입니다. 4일 연속 상승을 대형 기술주가 이끈 만큼, 정규장에서 기술주 약세가 거래량을 동반하는지가 확인 포인트입니다.",
     "지수 경로: S&P 500 종가 6,893.46(15일) → 7,196.60(17일) → 7,301.33(18일) → 7,349.16(21일). 연초 대비 약 7.4% 상승이지만, 10월 사상 최고치는 아직 넘지 못했습니다.",
     "시장 폭: 21일 S&P 500 상승 291종목, 하락 198종목입니다. 대형 기술주 6개가 지수 상승분의 대부분을 만들어, 상승이 시장 전반으로 퍼졌는지는 아직 확인되지 않았습니다.",
     "섹터(SPDR ETF 종가 기준): 커뮤니케이션 XLC +1.09%, 에너지 XLE +0.83%, 산업재 XLI +0.46%가 강했고, 필수소비재 XLP -2.11%, 부동산 XLRE -0.81%, 유틸리티 XLU -0.30%가 약했습니다.",
@@ -29,6 +30,11 @@
       "sectorId": "staples",
       "view": "bearish",
       "note": "21일 XLP가 -2.11%로 11개 섹터 중 가장 크게 내렸고, 시장 리뷰도 필수소비재 약세를 꼽았습니다. 하루 움직임이라 추세 전환으로 단정하지 말고 20·60일선 위치를 확인해야 합니다."
+    },
+    {
+      "sectorId": "tech",
+      "view": "neutral",
+      "note": "21일 지수 상승의 대부분을 대형 기술주가 만들었지만, 22일 개장 전 미국 의회의 대중 AI 반도체 수출 통제 법안 통과로 반도체주가 시간외에서 약세입니다. 규제가 실적에 미치는 영향이 확인되기 전까지는 중립으로 두고, 정규장 거래량을 봅니다."
     }
   ],
   "stocks": [
@@ -83,6 +89,15 @@
       "catalysts": [
         "중국 매출 회복 여부",
         "연간 가이던스 유지 여부"
+      ]
+    },
+    {
+      "symbol": "NVDA",
+      "sentiment": "neutral",
+      "note": "21일 +0.16%(141.44달러)로 보합이었지만, 미국 의회가 대중 AI 반도체 수출 통제 법안을 통과시킨 뒤 시간외 거래에서 4% 넘게 내렸다는 보도가 나왔습니다. 법안은 대통령 서명 전이라 실제 매출 영향은 아직 확인되지 않았습니다.",
+      "catalysts": [
+        "수출 통제 법안 대통령 서명 여부",
+        "22일 정규장 거래량 동반 여부"
       ]
     }
   ],
@@ -201,6 +216,18 @@
     {
       "title": "2 Dates for Disney Investors to Circle in December",
       "url": "https://www.mitrade.com/insights/news/live-news/article-8-2285757-20261130"
+    },
+    {
+      "title": "Nasdaq futures dip; Congress passes new chip export curbs - what's moving markets (Investing.com via Yahoo Finance)",
+      "url": "https://finance.yahoo.com/markets/stocks/articles/nasdaq-futures-dip-congress-passes-093329078.html"
+    },
+    {
+      "title": "Nasdaq 100 Futures Fall 0.8% as AI Chip Stocks Decline (Tokenpost)",
+      "url": "https://www.tokenpost.com/news/investing/80234"
+    },
+    {
+      "title": "Chip export curbs hit Nasdaq futures (GazeWire)",
+      "url": "https://gazewire.com/technology-innovation/chip-export-curbs-weigh-on-nasdaq-futures-as-ai-model-releases-accelerate"
     }
   ]
 }
