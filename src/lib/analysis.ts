@@ -21,7 +21,7 @@ import { EVENT_KIND_KO, type AlertLevel, type CoverageStatus, type RiskTag, type
 // ---------------------------------------------------------------- 가정값
 
 /** Version tag shown next to every score/threshold ("가정값·미검증"). */
-export const ASSUMPTIONS_VERSION = "가정값 v6";
+export const ASSUMPTIONS_VERSION = "가정값 v7";
 
 /**
  * Every number the rules below use. None of these is validated (ch29): they are
@@ -44,8 +44,6 @@ export const ASSUMED = {
   maxFailedBreakouts: 3,
   /** Late stage: closes in the lower third of the day's range, out of the last 5 sessions. */
   lateStageLowerCloses: 3,
-  /** Minimum 20-day median trading value (price × volume). The author sets no cutoff. */
-  minTradingValue: { USD: 10_000_000, KRW: 3_000_000_000 } as Record<string, number>,
   /**
    * Stop (pullback low or last confirmed swing low) farther than this below the close →
    * "손절 거리 과대" (ch03, ch32: a good stock is not a trade when the stop is too far). v6.
@@ -190,7 +188,7 @@ export type WaitFlagId =
   | "marketConflict"
   | "sectorWeak"
   | "weakRS"
-  | "illiquid"
+  | "illiquid" // not raised since v7 (no trading-value floor); kept so v6 and older records stay readable
   | "poorRR"
   | "stopDistance"
   | "event"
@@ -921,16 +919,6 @@ export function decide(m: Metrics, ctx: DecisionContext): StockDecision {
   const r60 = m.rs[60].excess;
   if (r60 != null && r60 <= 0)
     flags.push(flag("weakRS", "상대강도 약함", `60일 초과수익 ${pp(r60)}`, "60일 초과수익이 양(+)으로 돌아설 때"));
-  const minTv = ASSUMED.minTradingValue[ctx.currency];
-  if (minTv && m.tradingValue20 != null && m.tradingValue20 < minTv)
-    flags.push(
-      flag(
-        "illiquid",
-        "유동성 부족",
-        `20일 거래대금 중앙값이 참고 기준(${ctx.currency === "KRW" ? `${minTv / 1e8}억 원` : `$${minTv / 1e6}M`}, 미검증) 미만`,
-        "20일 거래대금 중앙값이 기준 이상으로 늘 때",
-      ),
-    );
 
   const marketOverride = flags.length > 0 && flags.every((f) => f.id === "marketConflict");
   const decision: Decision = flags.length ? "wait" : "review";

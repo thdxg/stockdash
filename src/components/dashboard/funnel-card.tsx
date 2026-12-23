@@ -154,13 +154,13 @@ function CutoffForm({
       <div className="text-xs font-medium">
         컷오프 (가정값){" "}
         <span className="font-normal text-muted-foreground">
-          · &lsquo;다시 거르기&rsquo;는 이 화면만, &lsquo;설정에 저장&rsquo;은 {market === "kr" ? "한국" : "미국"} 시장 기본값으로 저장합니다. 어느 쪽이든 판정·기록·시장 폭은 바뀌지 않습니다 (판정의 &lsquo;유동성 부족&rsquo; 플래그는 가정값 기준 유지).
+          · &lsquo;다시 거르기&rsquo;는 이 화면만, &lsquo;설정에 저장&rsquo;은 {market === "kr" ? "한국" : "미국"} 시장 기본값으로 저장합니다. 어느 쪽이든 판정·기록·시장 폭은 바뀌지 않습니다.
         </span>
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {field("minBars", "최소 확정 일봉", "1", "개")}
         {field("minMarketRsPct", `시장 내 RS${FUNNEL_ASSUMED.rsWindow} 백분위 ≥`, "1", "")}
-        {field("minTradingValue", `거래대금 20일 중앙값 ≥ (${market === "kr" ? "원" : "달러"})`, "any", `(${fmtValue(d.minTradingValue, market)})`)}
+        {field("minTradingValue", `거래대금 20일 중앙값 ≥ (${market === "kr" ? "원" : "달러"})`, "any", d.minTradingValue > 0 ? `(${fmtValue(d.minTradingValue, market)})` : "(0 = 하한 없음)")}
         {field("minValueRatio", "5일 평균 ÷ 20일 중앙값 ≥", "0.05", "")}
         {field("minSectorRsPct", "업종 내 RS 백분위 ≥", "1", "")}
         <label className="space-y-0.5 text-xs">

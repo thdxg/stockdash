@@ -206,12 +206,13 @@ const stage = (id: string) => f.stages.find((s) => s.id === id)!;
 const removed = (id: string) => stage(id).removed.map((r) => r.symbol).sort();
 assert.deepEqual(removed("basic"), ["HALT", "NEW", "NODATA", "PREF", "STALE"]);
 assert.deepEqual(removed("marketRs"), ["WEAK"]);
-assert.deepEqual(removed("value"), ["FADING", "THIN"]);
+assert.deepEqual(removed("value"), ["FADING"], "no trading-value floor by default (v7)");
 assert.deepEqual(removed("sectorRs"), ["LAGGARD"], "lowest return in its sector; the one-stock industry passes");
 assert.deepEqual(removed("position"), ["TYPE_C"]);
 assert.deepEqual(removed("events"), ["EVENT"]);
 assert.deepEqual(removed("risk"), ["FARSTOP", "WILD"]);
-assert.deepEqual(f.survivors.sort(), ["PASS", "SOLO", "UNKNOWN_EV"]);
+assert.deepEqual(f.survivors.sort(), ["PASS", "SOLO", "THIN", "UNKNOWN_EV"]);
+assert.ok(!runFunnel(rows, "us", { ...defaultFunnelParams("us"), minTradingValue: 10e6 }).survivors.includes("THIN"), "an owner-set floor still works");
 for (const s of f.stages) assert.equal(s.before - s.after, s.removed.length);
 assert.ok(stage("events").notes.some((x) => x.includes("1종목")), "unknown coverage kept and counted");
 assert.ok(stage("basic").removed.find((r) => r.symbol === "NEW")?.reason.includes("200거래일"));
@@ -223,7 +224,7 @@ assert.equal(loose.params.maxAtrPct, defaultFunnelParams("us").maxAtrPct, "inval
 const f2 = runFunnel(rows, "us", loose.params);
 assert.ok(!removed("marketRs").length || !f2.stages.find((s) => s.id === "marketRs")!.removed.some((r) => r.symbol === "WEAK"));
 assert.ok(f2.survivors.includes("TYPE_C"));
-assert.equal(defaultFunnelParams("kr").minTradingValue, 3_000_000_000);
+assert.equal(defaultFunnelParams("kr").minTradingValue, 0);
 ok("parseFunnelParams: query overrides are applied and reported, invalid ones ignored");
 
 // Saved settings (settings.funnel) sit between the 가정값 and the query string.

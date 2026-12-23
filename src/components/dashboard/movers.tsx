@@ -3,7 +3,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ASSUMED, type StockAnalysis, type WaitFlagId } from "@/lib/analysis";
 
 /** ch22 필수: conditions under which a new high is still not a buy right now. */
-const NOT_NOW: WaitFlagId[] = ["stopDistance", "extended", "event", "illiquid", "poorRR", "tradingRisk"];
+const NOT_NOW: WaitFlagId[] = ["stopDistance", "extended", "event", "poorRR", "tradingRisk"];
 import { fmtPct } from "@/lib/format";
 import { Delta } from "./delta";
 import { StockTable } from "./stock-table";
@@ -89,7 +89,7 @@ export function Movers({ stocks }: { stocks: StockAnalysis[] }) {
           <TabsContent value="highs">
             <Note>
               오늘 종가 ≥ 직전 252거래일 최고 종가. 신고가 ≠ 주도주: 상대강도·거래대금·업종을 함께 봅니다. 손절 거리 과대·이격 과다·이벤트
-              임박·유동성 부족이면 신고가여도 지금은 거래 대상이 아닙니다.
+              임박이면 신고가여도 지금은 거래 대상이 아닙니다. 거래대금 하한은 없으니 주문액 비중과 호가는 따로 확인하세요.
             </Note>
             <StockTable
               stocks={highs}

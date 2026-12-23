@@ -42,8 +42,8 @@ const hist = (bars: Bar[], currency = "USD"): History => ({
   provisional: false,
 });
 
-ok("ASSUMPTIONS_VERSION is v6 and the new flag has a label", () => {
-  assert.equal(ASSUMPTIONS_VERSION, "가정값 v6");
+ok("ASSUMPTIONS_VERSION is v7 and the new flag has a label", () => {
+  assert.equal(ASSUMPTIONS_VERSION, "가정값 v7");
   assert.equal(WAIT_FLAG_KO.stopDistance, "손절 거리 과대");
 });
 
@@ -187,6 +187,12 @@ ok("decide v6: no structural stop below the close → 손절 거리 과대; far 
   // A near stop: no stopDistance flag.
   const near = decide({ ...m, stop: m.close * 0.95, stopDistance: 1 / 0.95 - 1 }, ctx);
   assert.ok(!near.flags.some((x) => x.id === "stopDistance"));
+});
+
+ok("decide v7: a thin median trading value changes neither the flags nor the decision", () => {
+  const m = computeMetrics(hist(Array.from({ length: 260 }, (_, i) => bar(i, 100 + i * 0.1, 101 + i * 0.1, 99 + i * 0.1, 100 + i * 0.1, 1e7))));
+  const ctx = { stage: null, stageLabel: "T", sectorStance: null, sectorName: null, currency: "KRW" };
+  assert.deepEqual(decide({ ...m, tradingValue20: 1 }, ctx), decide({ ...m, tradingValue20: 1e13 }, ctx));
 });
 
 ok("decide v6: zero-volume unchanged closes → 거래 위험 (체결 없음 추정)", () => {

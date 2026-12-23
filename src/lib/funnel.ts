@@ -17,9 +17,9 @@ export const FUNNEL_ASSUMED = {
   /** ch12: RS window (trading days) and minimum percentile within the market universe. */
   rsWindow: 60,
   minMarketRsPct: 70,
-  /** ch14/ch07: liquidity. 20-day median daily trading value (close × volume) at least… */
-  minTradingValue: { kr: 3_000_000_000, us: 10_000_000 } as Record<MarketId, number>,
-  /** …and the last 5 days' mean ÷ the 20-day median at least this (interest not drying up). */
+  /** ch14/ch07: 20-day median daily trading value (close × volume) floor. 0 = none (v7: the book sets no number; the owner can set one). */
+  minTradingValue: { kr: 0, us: 0 } as Record<MarketId, number>,
+  /** The last 5 days' mean ÷ the 20-day median at least this (interest not drying up). */
   minValueRatio: 0.7,
   /** ch12: RS percentile within the stock's sector (or industry) peer group. */
   minSectorRsPct: 50,
@@ -290,7 +290,7 @@ export function runFunnel(rows: FunnelRow[], market: MarketId, params: FunnelPar
     "value",
     "거래대금",
     "ch07·ch14",
-    `20일 중앙값 ≥ ${fmtValue(params.minTradingValue, market)} · 최근 5일 평균 ÷ 20일 중앙값 ≥ ${params.minValueRatio}`,
+    `${params.minTradingValue > 0 ? `20일 중앙값 ≥ ${fmtValue(params.minTradingValue, market)}` : "금액 하한 없음"} · 최근 5일 평균 ÷ 20일 중앙값 ≥ ${params.minValueRatio}`,
     (r) => {
       if (r.tv20 == null || r.tv5 == null) return "거래대금 산출 불가";
       if (r.tv20 < params.minTradingValue) return `거래대금 부족 (20일 중앙값 ${fmtValue(r.tv20, market)})`;

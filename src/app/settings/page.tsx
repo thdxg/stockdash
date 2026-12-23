@@ -51,7 +51,7 @@ async function SettingsContent() {
               <div key={m} className="space-y-1">
                 <p className="font-medium">{m === "kr" ? "한국" : "미국"}</p>
                 {keys.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">저장값 없음 (가정값 사용: 거래대금 20일 중앙값 ≥ {fmtValue(d.minTradingValue, m)})</p>
+                  <p className="text-xs text-muted-foreground">저장값 없음 (가정값 사용{d.minTradingValue > 0 ? `: 거래대금 20일 중앙값 ≥ ${fmtValue(d.minTradingValue, m)}` : ", 거래대금 금액 하한 없음"})</p>
                 ) : (
                   <ul className="space-y-0.5 text-xs">
                     {keys.map((k) => (
