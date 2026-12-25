@@ -8,6 +8,7 @@ import { SectorRecs } from "@/components/dashboard/sector-recs";
 import { TopPicks } from "@/components/dashboard/top-picks";
 import { InsightsPanel } from "@/components/dashboard/insights-panel";
 import { ForeignSummary } from "@/components/derivatives/foreign-summary";
+import { StrongCompact } from "@/components/dashboard/strong-section";
 import { MacroCard } from "@/components/dashboard/macro-card";
 import { PremarketCard } from "@/components/dashboard/premarket-card";
 import { getMacroSafe } from "@/lib/macro";
@@ -29,6 +30,8 @@ async function Home() {
   if (snap.stocks.length === 0) return <DataError snap={snap} />;
   // Already sorted: 매수 검토 first, then by the (가정값) score.
   const picks = snap.stocks.filter((s) => s.decision.decision === "review").slice(0, 4);
+  // Up to four from each size tier; the rest is on /strong.
+  const strong = (snap.strong?.picks ?? []).filter((p) => p.rank <= 4);
   const blockedByMarket = snap.stocks.filter((s) => s.decision.marketOverride).length;
 
   return (
@@ -70,6 +73,21 @@ async function Home() {
           </p>
         )}
       </Section>
+      {marketId === "kr" && (
+        <Section
+          title="강한종목발굴"
+          description="시장보다 강하고 거래대금이 늘며 20일 최고 종가를 넘은 종목 (위 판정과 별개, 가정값·미검증)"
+          href="/strong"
+        >
+          {strong.length ? (
+            <StrongCompact picks={strong} />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {snap.strong ? "오늘은 필수 조건 5개를 모두 채운 종목이 없습니다." : "아직 계산된 목록이 없습니다. 다음 분석부터 표시됩니다."}
+            </p>
+          )}
+        </Section>
+      )}
       <Section title="상위 업종" description="업종 점수(가정값) 상위 3개와 업종 내 종목의 판정" href="/sectors">
         <SectorRecs sectors={snap.sectors} stocks={snap.stocks} />
       </Section>

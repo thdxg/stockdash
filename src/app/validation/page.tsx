@@ -184,7 +184,7 @@ async function Validation() {
 }
 
 const UNIVERSE_KO: Record<string, string> = {
-  db: "확장 유니버스 (지수 구성종목 + 거래대금 상위 + 기본 종목)",
+  db: "확장 유니버스 (한국: v7부터 시총 5천억 원 이상, 이전은 지수 구성종목 + 거래대금 상위 / 미국: 지수 구성종목)",
   baseline: "확장 유니버스 (커밋된 기준 목록)",
   curated: "기본 추적 종목만",
   "기록 없음": "기본 추적 종목 (v5 이전, 유니버스 미기록)",

@@ -262,7 +262,7 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
          remaining integer NOT NULL,
          errors jsonb NOT NULL DEFAULT '[]'::jsonb
        )`,
-      // The tracked universe (index members, 거래대금 상위, core stocks) with sector mapping.
+      // The tracked universe with sector mapping (Korea: market-cap line since v15, before that index members).
       `CREATE TABLE IF NOT EXISTS universe_members (
          market text NOT NULL,
          symbol text NOT NULL,
@@ -490,6 +490,14 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
          building_since timestamptz,
          updated_at timestamptz NOT NULL DEFAULT now()
        )`,
+    ],
+  },
+  {
+    version: 15,
+    statements: [
+      // Korea's universe is every common stock at or above a market-cap line (가정값 v7);
+      // the cap is kept for the 대형 / 중소형 split of 강한종목발굴. NULL on US and older rows.
+      `ALTER TABLE universe_members ADD COLUMN IF NOT EXISTS market_cap double precision`,
     ],
   },
 ];

@@ -39,13 +39,15 @@ import {
 } from "./analysis";
 import { FUNNEL_ASSUMED, funnelRow, preEventSurvivors, type FunnelRow } from "./funnel";
 import { loadStoredHistories, storedFinalHistory } from "./prices";
-import { loadUniverse, resolveSectors, universeCounts } from "./stock-universe";
+import { loadUniverse, resolveSectors, universeCounts, type UniverseMember } from "./stock-universe";
 import { confirmedBars, fetchHistory, fetchMany, type History } from "./market-data";
 import { smaSeries, volatility } from "./indicators";
 import { MARKETS, benchmarkFor, marketForSymbol, sectorOf } from "./markets";
 import { getEventsSafe, lightEvents, managedCodesSafe } from "./events";
 import { EVENTS_ASSUMPTIONS_VERSION, type StockEvents } from "./events/types";
 import type { MarketConfig, MarketId, MarketTicker } from "./universe";
+import { strongFacts, strongList, type StrongList } from "./strong/rules";
+import { themesOf } from "./strong/themes";
 
 export type MarketTile = MarketTicker & {
   price: number;
@@ -71,6 +73,8 @@ export type Snapshot = {
   errors: string[];
   universe: UniverseSummary;
   funnel: FunnelData;
+  /** 강한종목발굴 (Korea, outside the book). Missing on snapshots stored before it existed. */
+  strong?: StrongList | null;
 };
 
 const DECISION_ORDER: Record<Decision, number> = { review: 0, wait: 1, exclude: 2 };
@@ -254,12 +258,32 @@ function tradingValueStats(h: History): { tv20: number | null; tv5: number | nul
   return { tv20, tv5: last5.reduce((a, b) => a + b, 0) / last5.length };
 }
 
+/** Compares each member with its own index (코스피 / 코스닥, not the KODEX 200 benchmark). */
+function strongPicks(members: UniverseMember[], results: Map<string, History>, stale: Map<string, string>): StrongList | null {
+  const index = { KS: results.get("^KS11"), KQ: results.get("^KQ11") };
+  if (!index.KS || !index.KQ) return null;
+  const bars = { KS: confirmedBars(index.KS), KQ: confirmedBars(index.KQ) };
+  return strongList(
+    members.map((m) => {
+      const h = stale.has(m.symbol) ? undefined : results.get(m.symbol);
+      return {
+        symbol: m.symbol,
+        name: m.name || m.symbol,
+        marketCap: m.marketCap ?? null,
+        themes: themesOf(m.symbol, m.industry),
+        // No per-stock foreign flow source is connected yet: 미확인, not "no".
+        facts: h ? strongFacts(confirmedBars(h), m.symbol.endsWith(".KQ") ? bars.KQ : bars.KS, null) : null,
+      };
+    }),
+  );
+}
+
 /**
  * The same analysis without the cache: the decision recorder (cron) must not
  * read an hour-old snapshot taken while the session was still open.
  *
- * Population (ch12): the stored universe (index members + 거래대금 상위 + core
- * stocks) read from price_bars; without a database, the curated sector stocks
+ * Population (ch12): the stored universe (Korea: common stocks at or above the
+ * market-cap line; US: index members + core stocks) read from price_bars; without a database, the curated sector stocks
  * fetched live. Benchmarks, sector ETFs and tickers are always fetched live.
  */
 export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
@@ -425,6 +449,9 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
     return [{ ...t, price: h.price, change1d: m.change1d, change1m: m.change1m, spark: h.bars.slice(-30).map((b) => b.c) }];
   });
 
+  // 강한종목발굴 (outside the book): its own list from the same confirmed bars. Nothing above reads it.
+  const strong = marketId === "kr" && uni.origin !== "curated" ? strongPicks(uni.members, results, stale) : null;
+
   const asOf = Math.max(0, ...Array.from(results.values()).map((h) => h.marketTime));
   const prices = stored ? "store" : "live";
   if (stored?.missing.length) notes.push(`가격 미저장 ${stored.missing.length}종목 (백필 대기·조회 실패): 퍼널 기본 필터에서 제외`);
@@ -459,6 +486,7 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
       notes,
     },
     funnel: { rows: funnelRows(stocks) },
+    strong,
   };
 }
 

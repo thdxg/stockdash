@@ -21,7 +21,7 @@ import { EVENT_KIND_KO, type AlertLevel, type CoverageStatus, type RiskTag, type
 // ---------------------------------------------------------------- 가정값
 
 /** Version tag shown next to every score/threshold ("가정값·미검증"). */
-export const ASSUMPTIONS_VERSION = "가정값 v6";
+export const ASSUMPTIONS_VERSION = "가정값 v7";
 
 /**
  * Every number the rules below use. None of these is validated (ch29): they are
