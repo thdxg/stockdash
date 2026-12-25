@@ -42,8 +42,8 @@ const hist = (bars: Bar[], currency = "USD"): History => ({
   provisional: false,
 });
 
-ok("ASSUMPTIONS_VERSION is v6 and the new flag has a label", () => {
-  assert.equal(ASSUMPTIONS_VERSION, "가정값 v6");
+ok("ASSUMPTIONS_VERSION is v7 and the new flag has a label", () => {
+  assert.equal(ASSUMPTIONS_VERSION, "가정값 v7");
   assert.equal(WAIT_FLAG_KO.stopDistance, "손절 거리 과대");
 });
 

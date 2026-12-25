@@ -7,19 +7,14 @@ import type { KrListItem, UsListItem } from "./sources";
 import type { MarketId } from "../universe";
 
 export const UNIVERSE_ASSUMED = {
-  /** KOSDAQ 150 fallback size when the official list is not available. */
-  kosdaqApproxN: 150,
-  /** 거래대금 상위 N (last session's trading value) added on top of the index members. */
-  valueTopN: 50,
+  /** Korea: common stocks with at least this market cap (KRW), KOSPI and KOSDAQ alike. */
+  krMinMarketCap: 500_000_000_000,
 } as const;
 
-export type UniverseSource = "kospi200" | "kosdaq150" | "kosdaq150Approx" | "valueTop" | "sp500" | "ndx100" | "core";
+export type UniverseSource = "marketCap" | "sp500" | "ndx100" | "core";
 
 export const UNIVERSE_SOURCE_KO: Record<UniverseSource, string> = {
-  kospi200: "코스피200",
-  kosdaq150: "코스닥150",
-  kosdaq150Approx: "코스닥150 근사(시총 상위)",
-  valueTop: "거래대금 상위",
+  marketCap: "시총 5천억 원 이상",
   sp500: "S&P 500",
   ndx100: "나스닥100",
   core: "기본 추적 종목",
@@ -39,6 +34,8 @@ export type UniverseMember = {
   sectorBasis: SectorBasis;
   /** 보통주 (not preferred, SPAC or ETF). */
   common: boolean;
+  /** KRW at the refresh (Korea only; undefined on rows stored before it was kept). */
+  marketCap?: number | null;
   asOf: string;
 };
 
@@ -49,67 +46,39 @@ export function krCommon(code: string, name: string, etf = false): boolean {
   return !etf && /^\d{5}0$/.test(code) && !/스팩|기업인수목적/.test(name);
 }
 
+/**
+ * Every KOSPI/KOSDAQ common stock at or above the market-cap line, and nothing else:
+ * a hand-picked core stock keeps its curated sector while it qualifies and leaves
+ * when it does not.
+ */
 export function buildKrUniverse(input: {
-  kospi200: KrListItem[];
   kospiAll: KrListItem[];
   kosdaqAll: KrListItem[];
-  /** Official KOSDAQ 150 codes, when provided (data/universe/kosdaq150.json). */
-  kosdaq150Official: string[] | null;
   industryByCode: Map<string, string>;
   curated: CuratedStock[];
   asOf: string;
-  valueTopN?: number;
-  kosdaqApproxN?: number;
+  minMarketCap?: number;
 }): UniverseMember[] {
+  const min = input.minMarketCap ?? UNIVERSE_ASSUMED.krMinMarketCap;
+  const curated = new Map(input.curated.map((c) => [c.symbol, c]));
   const bySym = new Map<string, UniverseMember>();
-  const all = new Map<string, KrListItem>();
-  for (const x of [...input.kospiAll, ...input.kosdaqAll, ...input.kospi200]) all.set(x.code, x);
-  const add = (x: { symbol: string; code: string; name: string; etf?: boolean }, src: UniverseSource) => {
-    const m = bySym.get(x.symbol);
-    if (m) {
-      if (!m.sources.includes(src)) m.sources.push(src);
-      return;
-    }
+  for (const x of [...input.kospiAll, ...input.kosdaqAll]) {
+    if (!krCommon(x.code, x.name, x.etf) || x.marketCap == null || x.marketCap < min) continue;
     const industry = input.industryByCode.get(x.code) ?? null;
     const mapped = industry != null ? KR_INDUSTRY_SECTOR[industry] ?? null : null;
+    const core = curated.get(x.symbol);
     bySym.set(x.symbol, {
       market: "kr",
       symbol: x.symbol,
       name: x.name,
-      sources: [src],
-      sectorId: mapped,
+      sources: core ? ["marketCap", "core"] : ["marketCap"],
+      sectorId: core ? core.sectorId : mapped,
       industry,
-      sectorBasis: mapped ? "naver" : "none",
-      common: krCommon(x.code, x.name, x.etf),
+      sectorBasis: core ? "curated" : mapped ? "naver" : "none",
+      common: true,
+      marketCap: x.marketCap,
       asOf: input.asOf,
     });
-  };
-
-  for (const x of input.kospi200) add(x, "kospi200");
-  if (input.kosdaq150Official?.length) {
-    for (const code of input.kosdaq150Official) {
-      const x = all.get(code);
-      add(x ?? { code, symbol: `${code}.KQ`, name: code }, "kosdaq150");
-    }
-  } else {
-    const n = input.kosdaqApproxN ?? UNIVERSE_ASSUMED.kosdaqApproxN;
-    const commons = input.kosdaqAll.filter((x) => krCommon(x.code, x.name, x.etf));
-    for (const x of commons.slice(0, n)) add(x, "kosdaq150Approx");
-  }
-  const topN = input.valueTopN ?? UNIVERSE_ASSUMED.valueTopN;
-  const byValue = [...all.values()]
-    .filter((x) => krCommon(x.code, x.name, x.etf) && x.tradingValue != null)
-    .sort((a, b) => (b.tradingValue ?? 0) - (a.tradingValue ?? 0))
-    .slice(0, topN);
-  for (const x of byValue) add(x, "valueTop");
-
-  // The hand-picked sector stocks stay in, with their curated sector.
-  for (const c of input.curated) {
-    const code = c.symbol.slice(0, 6);
-    add({ symbol: c.symbol, code, name: all.get(code)?.name ?? c.name }, "core");
-    const m = bySym.get(c.symbol)!;
-    m.sectorId = c.sectorId;
-    m.sectorBasis = "curated";
   }
   return [...bySym.values()].sort((a, b) => a.symbol.localeCompare(b.symbol));
 }

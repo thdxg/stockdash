@@ -1,7 +1,7 @@
 // Refreshes the tracked universe from the sources (see src/lib/stock-universe/sources.ts),
 // stores it in the DB and writes the committed baseline data/universe/<market>.json.
-// Run periodically (index reviews: KOSPI 200 / KOSDAQ 150 in June and December,
-// S&P 500 quarterly) and after editing src/lib/stock-universe/sector-map.ts:
+// Run periodically (Korea: market caps move across the 5천억 원 line; S&P 500 reviews
+// are quarterly) and after editing src/lib/stock-universe/sector-map.ts:
 //   NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts [kr|us] [--no-db]
 import { writeFileSync } from "node:fs";
 import path from "node:path";

@@ -12,6 +12,7 @@ individual stocks. Sidebar navigation on desktop, bottom tab bar on mobile.
 - **Market stage** (신규 매수 적극 검토 / 규모 줄여 검토 / 신규 매수 보류) per index (KOSPI 200 and KOSDAQ judged separately), with breadth B20/B60/B200, advancers/decliners and 52-week closing highs/lows.
 - **Sector rotation**: 11 SPDR sector ETFs ranked by a composite score; the top 3 are recommended along with their best stocks.
 - **매수 검토 / 관망 / 배제** decision for every stock, with reasons, wait flags and 재검토 conditions.
+- **강한종목발굴** (Korea): stocks that beat the market with a volume increase and a 20-day closing breakout, outside the book (see below).
 - **Watch lists**: gainers, losers, volume increase, pullback candidates (ch21), 52-week closing highs.
 - **Screener**: all tracked stocks, sortable and filterable.
 - **Stock page** (`/stock/AAPL`, or any ticker from the search box): daily chart with 20/60/200-day averages, the 7-step decision card, RS table (5–252 sessions), reference score, key stats.
@@ -62,11 +63,11 @@ These are unvalidated rules, not financial advice.
 Chart layer (ch12 선정 흐름, ch14 기본 필터). A wider universe changes breadth, RS percentiles and the decisions computed from them, so it shipped as `가정값 v5`; `/validation` shows where each rule version and universe starts.
 
 **Universe** (`src/lib/stock-universe/`, `data/universe/*.json`)
-- Korea: KOSPI 200 members (Naver `index/KPI200/enrollStocks`) + KOSDAQ 150 + the top 50 common stocks by the last session's trading value (`UNIVERSE_ASSUMED.valueTopN`, 가정값) + the core stocks. **No free KOSDAQ 150 constituent source was found** (KRX 정보데이터시스템 needs a login, Naver does not serve that index's members, ETF pages list the top 10 only), so the default is labeled **코스닥150 근사**: the 150 largest KOSDAQ common stocks by market cap. Paste the official list into `data/universe/kosdaq150.json` (an array of 6-digit codes) and it replaces the approximation.
+- Korea (`가정값 v7`, since 2026-12-26): **every KOSPI/KOSDAQ common stock with a market cap of at least KRW 500B** (`UNIVERSE_ASSUMED.krMinMarketCap`, 가정값), 460 stocks on 2026-12-24. The count moves with market caps at each weekly refresh. Core stocks keep their hand-picked sector while they qualify and leave when they do not. Until v6 it was KOSPI 200 + the 150 largest KOSDAQ stocks + the top 50 by trading value + core (361): breadth, RS percentiles and decisions before and after v7 are different hypotheses and `/validation` keeps them apart.
 - US: S&P 500 ∪ Nasdaq-100 (Naver `index/.INX|.NDX/enrollStocks`), deduplicated, + core stocks.
 - Common stock: KRX codes ending in 0, not 스팩, not ETF (preferred shares stay out of breadth and fail the funnel's basic filter).
 - Sectors: Korean stocks take Naver's 업종 (79 groups) mapped to the sector ids by `KR_INDUSTRY_SECTOR` in `src/lib/stock-universe/sector-map.ts` (editable; unmapped industries keep the raw industry as their peer group). US stocks take the GICS sector (datasets/s-and-p-500-companies) → SPDR sector ETF, else an approximate TRBC mapping (Nasdaq-100-only names). Core stocks keep their hand-picked sector. Changing a mapping changes sector breadth: bump `ASSUMPTIONS_VERSION`.
-- Refresh: `NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts [kr|us]` rewrites `data/universe/<market>.json` (the committed fallback) and the `universe_members` table; the weekly cron `/api/cron/universe?market=` (Saturday 23:20/23:25 UTC) refreshes the table and refuses to save a list that shrank below 250 (KR) / 400 (US) members. 2026-12-21 run: KR 361 members (KOSPI 200 200, KOSDAQ approx 150, value top 50, core 76; overlaps counted once; 289 with a mapped sector) in 17.8 s; US 518 (S&P 500 503, Nasdaq-100 101, core 69; GICS 434, TRBC 15) in 2.5 s.
+- Refresh: `NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts [kr|us]` rewrites `data/universe/<market>.json` (the committed fallback) and the `universe_members` table; the weekly cron `/api/cron/universe?market=` (Saturday 23:20/23:25 UTC) refreshes the table and refuses to save a list that shrank below 250 (KR) / 400 (US) members. Korean rows stored under the old rule are ignored, so the committed list applies until the first refresh after v7 is deployed. The committed Korean list was built from a 2026-12-24 closing snapshot: 109 newly added stocks have no 업종 yet and get one at that refresh. 2026-12-21 run (old Korean rule): KR 361 members (KOSPI 200 200, KOSDAQ approx 150, value top 50, core 76; overlaps counted once; 289 with a mapped sector) in 17.8 s; US 518 (S&P 500 503, Nasdaq-100 101, core 69; GICS 434, TRBC 15) in 2.5 s.
 
 **Price store** (`src/lib/prices/`, schema v7)
 - `price_bars` holds confirmed daily bars only (symbol, exchange-local date, OHLCV). `price_symbols` keeps per-symbol state (stored range, last success, failures, re-backfills), `price_runs` one row per batch.
@@ -113,6 +114,17 @@ Chart layer, following `docs/chart-lessons/README.md` item 17 (which also lists 
 - **Decision changes in v6**: `stopDistance` (손절 거리 과대) when the structural stop the decision uses (pullback low, else last confirmed swing low) is missing or more than 15 % below the close; `tradingRisk` when the last session(s) had zero volume and an unchanged close (거래정지·체결 없음 추정). Recorded rows carry the version, so `/validation` keeps v5 and v6 apart.
 - **Chart facts** (`src/lib/chart-facts.ts`, stock page): box/breakout state with confirm, invalidation and resistance prices; last candle (opening vs full gap, body vs the 20-candle average, pattern questions, KRX limit, ±30 % data check); high-volume day markers on the chart and what followed; conflicting evidence; leadership (지속 주도 / 단기 이벤트성, also on the screener and picks), 52-week range position, ADX(+DI/−DI), Bollinger %B and bandwidth rank as descriptions only. RS table shows the absolute return beside RS ("RS≠수익"). The calculator adds slippage scenarios, the break-even win rate p* = L/(G+L) and the order value as a share of the 20-day median trading value. Sectors show the top member's share of trading value; the regime card shows the A–F distribution.
 - Checks: `npx tsx scripts/check-calendar.ts`, `scripts/check-chart.ts`, or everything at once with `npm run check:all`.
+
+## 강한종목발굴 (`/strong`, Korea, outside the book)
+
+`src/lib/strong/`: a daily list of stocks that beat the market with a volume increase and a breakout, after 임감독's videos. Version tag `강한종목 가정값 v1` (`STRONG_ASSUMPTIONS_VERSION`). It reads the snapshot's confirmed bars and never changes A–F types, wait flags or 매수 검토/관망/배제.
+
+- **Required (5)**: trading value ≥ 1.5× the mean of the 20 sessions before; 5- and 20-session return above the stock's index (코스피 or 코스닥, matched by date); close above a rising 5-day average; close above the highest close of the previous 20 sessions.
+- **Reference (3)**: daily excess ≥ 3%p; foreign net buying over 5 sessions (**미확인**: no per-stock flow source is connected, so it never counts as met); 초기 후보 when the close is within 50% of the 60-session closing low, else 늦음 (a label, not a filter).
+- **List**: 대형 (≥ KRW 5T) and 중소형, up to 15 each, more signals first, then the stronger day. Trading value is close × volume, as elsewhere in this app.
+- **Themes**: `data/themes/kr.json` (theme-ETF holdings and hand-written entries, static, dated), else the 업종. Not the reason a stock rose.
+- **Record** (2026-09-11 ~ 12-24, measured outside this app): 16 of the 24 stocks from the videos were listed; the list trailed the average of its population by 0.8%p after 5 sessions and 2.9%p after 20. Not a validated signal.
+- Snapshots stored before this existed have no `strong` field; the page says so until the next build. Checks: `npx tsx scripts/check-strong.ts`.
 
 ## Events and disclosures (outside the book)
 

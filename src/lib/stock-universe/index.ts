@@ -6,7 +6,6 @@
 
 import krBaseline from "../../../data/universe/kr.json";
 import usBaseline from "../../../data/universe/us.json";
-import kosdaq150File from "../../../data/universe/kosdaq150.json";
 import { getDb, dbStatus, type Queryable } from "../db/client";
 import { MARKETS } from "../markets";
 import type { MarketId, Sector } from "../universe";
@@ -32,29 +31,9 @@ export async function buildUniverse(market: MarketId, asOf: string): Promise<Uni
   const t0 = Date.now();
   const notes: string[] = [];
   if (market === "kr") {
-    const [kospi200, kospiAll, kosdaqAll, industryByCode] = await Promise.all([
-      naverKrIndexMembers("KPI200"),
-      naverKrIndexMembers("KOSPI"),
-      naverKrIndexMembers("KOSDAQ"),
-      naverKrIndustryByCode(),
-    ]);
-    const official = (kosdaq150File as string[]).filter((c) => /^\d{6}$/.test(c));
-    if (kospi200.length < 190) notes.push(`코스피200 구성종목이 ${kospi200.length}개만 조회됨`);
-    notes.push(
-      official.length
-        ? `코스닥150: data/universe/kosdaq150.json 공식 목록 ${official.length}개`
-        : "코스닥150: 무료 구성종목 소스 없음(KRX 로그인 필요) → 코스닥 시가총액 상위 보통주 150개로 근사",
-    );
-    const members = buildKrUniverse({
-      kospi200,
-      kospiAll,
-      kosdaqAll,
-      kosdaq150Official: official.length ? official : null,
-      industryByCode,
-      curated: curatedStocks("kr"),
-      asOf,
-    });
-    notes.push(`거래대금 상위: ${asOf} 직전 거래일 거래대금 기준 (1일, 20일 기준은 선정 퍼널에서 확인)`);
+    const [kospiAll, kosdaqAll, industryByCode] = await Promise.all([naverKrIndexMembers("KOSPI"), naverKrIndexMembers("KOSDAQ"), naverKrIndustryByCode()]);
+    const members = buildKrUniverse({ kospiAll, kosdaqAll, industryByCode, curated: curatedStocks("kr"), asOf });
+    notes.push(`한국: 시가총액 5천억 원 이상 보통주 ${members.length}종목 (코스피·코스닥, ${asOf} 조회 기준)`);
     return { members, notes, ms: Date.now() - t0 };
   }
   const [sp500, ndx100, gics] = await Promise.all([naverUsIndexMembers(".INX"), naverUsIndexMembers(".NDX"), gicsSectors().catch(() => new Map<string, string>())]);
@@ -98,8 +77,8 @@ export async function saveUniverse(market: MarketId, r: UniverseRefresh, asOf: s
     await tx.query(`DELETE FROM universe_members WHERE market = $1`, [market]);
     await insertRows(
       tx,
-      (v) => `INSERT INTO universe_members (market, symbol, name, sources, sector_id, industry, sector_basis, common, as_of) VALUES ${v}`,
-      r.members.map((m) => [market, m.symbol, m.name, JSON.stringify(m.sources), m.sectorId, m.industry, m.sectorBasis, m.common, m.asOf]),
+      (v) => `INSERT INTO universe_members (market, symbol, name, sources, sector_id, industry, sector_basis, common, market_cap, as_of) VALUES ${v}`,
+      r.members.map((m) => [market, m.symbol, m.name, JSON.stringify(m.sources), m.sectorId, m.industry, m.sectorBasis, m.common, m.marketCap ?? null, m.asOf]),
       200,
       [undefined, undefined, undefined, "::text::jsonb"],
     );
@@ -145,13 +124,22 @@ function curatedMembers(market: MarketId): UniverseMember[] {
   }));
 }
 
+/**
+ * Korea switched from index members to the market-cap rule (가정값 v7). Rows stored under
+ * the old rule are skipped until the next universe refresh, so the committed list applies
+ * as soon as this version is deployed.
+ */
+function currentRule(market: MarketId, rows: Record<string, unknown>[]): boolean {
+  return market !== "kr" || rows.every((r) => parseJson<string[]>(r.sources, []).includes("marketCap"));
+}
+
 /** The stored universe, else the committed baseline, else the curated sector stocks. */
 export async function loadUniverse(market: MarketId): Promise<UniverseInfo> {
   if (dbStatus().ok) {
     try {
       const db = await getDb();
       const rows = await db.query(`SELECT * FROM universe_members WHERE market = $1 ORDER BY symbol`, [market]);
-      if (rows.length) {
+      if (rows.length && currentRule(market, rows)) {
         const meta = (await db.query(`SELECT as_of, notes FROM universe_meta WHERE market = $1`, [market]))[0];
         return {
           origin: "db",
@@ -166,6 +154,7 @@ export async function loadUniverse(market: MarketId): Promise<UniverseInfo> {
             industry: r.industry == null ? null : String(r.industry),
             sectorBasis: String(r.sector_basis) as UniverseMember["sectorBasis"],
             common: Boolean(r.common),
+            marketCap: r.market_cap == null ? null : Number(r.market_cap),
             asOf: String(r.as_of),
           })),
         };
@@ -175,7 +164,7 @@ export async function loadUniverse(market: MarketId): Promise<UniverseInfo> {
     }
   }
   const base = BASELINE[market];
-  if (base.length) return { origin: "baseline", asOf: base[0]?.asOf ?? null, notes: ["저장된 유니버스 없음: 저장소에 커밋된 기준 목록 사용"], members: base };
+  if (base.length) return { origin: "baseline", asOf: base[0]?.asOf ?? null, notes: ["현재 규칙으로 저장된 유니버스 없음: 저장소에 커밋된 기준 목록 사용"], members: base };
   return { origin: "curated", asOf: null, notes: ["확장 유니버스 없음: 기본 추적 종목만 사용"], members: curatedMembers(market) };
 }
 

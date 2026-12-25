@@ -1,11 +1,6 @@
 // Where the universe comes from (researched 2026-12):
-// - KOSPI 200 members: Naver m.stock.naver.com/api/index/KPI200/enrollStocks (60 per page).
-// - KOSDAQ 150 members: no reachable free source. KRX 정보데이터시스템 now needs a login,
-//   Naver answers "지수의 구성종목을 서비스하지 않는 지수" and ETF pages list the top 10
-//   only. Fallback: the official list pasted into data/universe/kosdaq150.json (an array
-//   of 6-digit codes) when present, else the KOSDAQ market-cap top 150 common
-//   stocks (labeled 코스닥150 근사).
-// - KOSPI/KOSDAQ full lists with the last day's trading value and trading status:
+// - KOSPI/KOSDAQ full lists with market cap (the Korean universe line), the last day's
+//   trading value and trading status:
 //   Naver index/KOSPI|KOSDAQ/enrollStocks (market-cap order).
 // - KR industry (업종): Naver api/stocks/industry (79 groups) and each group's members.
 // - S&P 500 / Nasdaq-100 members: Naver api.stock.naver.com/index/.INX|.NDX/enrollStocks,
@@ -85,8 +80,8 @@ const krItem = (x: NaverKrStock): KrListItem => {
   };
 };
 
-/** Members of a Naver domestic index (KPI200, KOSPI, KOSDAQ), in Naver's order (market cap). */
-export async function naverKrIndexMembers(code: "KPI200" | "KOSPI" | "KOSDAQ", maxPages = 60): Promise<KrListItem[]> {
+/** Members of a Naver domestic index (KOSPI, KOSDAQ), in Naver's order (market cap). */
+export async function naverKrIndexMembers(code: "KOSPI" | "KOSDAQ", maxPages = 60): Promise<KrListItem[]> {
   const out: KrListItem[] = [];
   for (let page = 1; page <= maxPages; page++) {
     const rows = await getJson<NaverKrStock[]>(`https://m.stock.naver.com/api/index/${code}/enrollStocks?page=${page}&pageSize=60`);

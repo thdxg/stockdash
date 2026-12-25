@@ -5,7 +5,8 @@
 //   npx tsx scripts/check-universe.ts
 
 import assert from "node:assert/strict";
-import { buildKrUniverse, buildUsUniverse, krCommon, universeCounts } from "../src/lib/stock-universe/build";
+import { readFileSync } from "node:fs";
+import { buildKrUniverse, buildUsUniverse, krCommon, universeCounts, type UniverseMember } from "../src/lib/stock-universe/build";
 import type { KrListItem, UsListItem } from "../src/lib/stock-universe/sources";
 import { detectRevision, expectedSessionDate, plan } from "../src/lib/prices/ingest";
 import type { SymbolState } from "../src/lib/prices/store";
@@ -28,66 +29,58 @@ assert.equal(krCommon("123450", "하나스팩10호"), false);
 assert.equal(krCommon("069500", "KODEX 200", true), false);
 ok("krCommon: preferred, SPAC and ETF are not common stock");
 
-const kr = (code: string, name: string, tv: number, sosok: "KS" | "KQ" = "KS", etf = false): KrListItem => ({
+const kr = (code: string, name: string, tv: number | null, sosok: "KS" | "KQ" = "KS", etf = false): KrListItem => ({
   code,
   symbol: `${code}.${sosok}`,
   name,
   etf,
   tradingValue: tv,
-  marketCap: null,
+  marketCap: tv,
   halted: false,
   price: 1000,
   volume: 1,
   tradedAt: null,
 });
-const kospi200 = [kr("005930", "삼성전자", 9e12), kr("000660", "SK하이닉스", 8e12)];
-const kospiAll = [...kospi200, kr("005935", "삼성전자우", 9.5e12), kr("111110", "소형주", 7e12), kr("069500", "KODEX 200", 9.9e12, "KS", true)];
-const kosdaqAll = [kr("247540", "에코프로비엠", 5e12, "KQ"), kr("123450", "하나스팩10호", 1, "KQ"), kr("196170", "알테오젠", 4e12, "KQ"), kr("222220", "코스닥소형", 1, "KQ")];
+const LINE = 500_000_000_000;
+const kospiAll = [
+  kr("005930", "삼성전자", 9e14),
+  kr("000660", "SK하이닉스", 8e14),
+  kr("005935", "삼성전자우", 9e13),
+  kr("111110", "경계종목", LINE),
+  kr("111120", "경계미달", LINE - 1),
+  kr("069500", "KODEX 200", 9e12, "KS", true),
+  kr("111130", "시총모름", null),
+];
+const kosdaqAll = [kr("247540", "에코프로비엠", 5e12, "KQ"), kr("123450", "하나스팩10호", 6e11, "KQ"), kr("222220", "코스닥소형", 1e11, "KQ")];
 const krU = buildKrUniverse({
-  kospi200,
   kospiAll,
   kosdaqAll,
-  kosdaq150Official: null,
   industryByCode: new Map([
     ["005930", "반도체와반도체장비"],
     ["111110", "알수없는업종"],
   ]),
-  curated: [{ symbol: "000660.KS", name: "SK하이닉스", sectorId: "semis" }, { symbol: "035420.KS", name: "NAVER", sectorId: "internet" }],
-  asOf: "2026-12-21",
-  kosdaqApproxN: 2,
-  valueTopN: 2,
+  curated: [
+    { symbol: "000660.KS", name: "SK하이닉스", sectorId: "semis" },
+    { symbol: "222220.KQ", name: "코스닥소형", sectorId: "internet" },
+  ],
+  asOf: "2026-12-24",
 });
 const sym = (s: string) => krU.find((m) => m.symbol === s);
-assert.deepEqual(sym("005930.KS")?.sources, ["kospi200", "valueTop"]);
+assert.deepEqual(krU.map((m) => m.symbol), ["000660.KS", "005930.KS", "111110.KS", "247540.KQ"]);
 assert.equal(sym("005930.KS")?.sectorId, "semis");
 assert.equal(sym("005930.KS")?.sectorBasis, "naver");
-assert.equal(sym("005935.KS"), undefined, "preferred share is not added by trading value");
-assert.equal(sym("069500.KS"), undefined, "ETF is not added by trading value");
-assert.deepEqual(sym("247540.KQ")?.sources, ["kosdaq150Approx"]);
-assert.ok(sym("196170.KQ"), "KOSDAQ approx takes the top-N common stocks");
-assert.equal(sym("123450.KQ"), undefined, "SPAC skipped in the KOSDAQ approximation");
-assert.equal(sym("222220.KQ"), undefined);
+assert.deepEqual(sym("111110.KS")?.sources, ["marketCap"], "exactly on the line is in");
+assert.equal(sym("111110.KS")?.sectorId, null);
+assert.deepEqual(sym("000660.KS")?.sources, ["marketCap", "core"]);
 assert.equal(sym("000660.KS")?.sectorBasis, "curated");
-assert.ok(sym("000660.KS")?.sources.includes("core"));
-assert.equal(sym("035420.KS")?.sectorId, "internet", "core stock outside every list is still included");
-assert.equal(sym("111110.KS"), undefined, "trading value rank 3 is outside top 2");
-ok("buildKrUniverse: KOSPI200 + KOSDAQ approx + value top N + core, no duplicates, sector mapping");
+assert.equal(sym("247540.KQ")?.marketCap, 5e12);
+ok("buildKrUniverse: every KOSPI/KOSDAQ common stock at or above 5천억 원, core stocks included only while they qualify");
 
-const kr2 = buildKrUniverse({
-  kospi200,
-  kospiAll,
-  kosdaqAll,
-  kosdaq150Official: ["196170"],
-  industryByCode: new Map(),
-  curated: [],
-  asOf: "x",
-  valueTopN: 0,
-});
-assert.deepEqual(
-  kr2.filter((m) => m.market === "kr" && m.symbol.endsWith(".KQ")).map((m) => [m.symbol, m.sources[0]]),
-  [["196170.KQ", "kosdaq150"]],
-);
-ok("buildKrUniverse: official KOSDAQ 150 list replaces the approximation");
+const baseline = JSON.parse(readFileSync(new URL("../data/universe/kr.json", import.meta.url), "utf8")) as UniverseMember[];
+assert.ok(baseline.length > 250, "the committed list passes the cron's own guard");
+assert.equal(new Set(baseline.map((m) => m.symbol)).size, baseline.length);
+assert.ok(baseline.every((m) => m.common && m.sources.includes("marketCap") && (m.marketCap ?? 0) >= LINE));
+ok(`committed Korean list follows the same rule (${baseline.length} stocks)`);
 
 const us = (symbol: string, trbc: string | null = null): UsListItem => ({ symbol, name: symbol, nameKo: symbol, trbc, quote: null });
 const usU = buildUsUniverse({
