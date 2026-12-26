@@ -185,7 +185,7 @@ export type FunnelRow = {
 
 export type FunnelStageId = "basic" | "marketRs" | "value" | "sectorRs" | "position" | "events" | "risk";
 
-export type FunnelRemoval = { symbol: string; name: string; reason: string };
+export type FunnelRemoval = { symbol: string; name: string; reason: string; personal?: true };
 
 export type FunnelStage = {
   id: FunnelStageId;
@@ -194,6 +194,7 @@ export type FunnelStage = {
   rule: string;
   before: number;
   after: number;
+  /** Universe rows and the owner's personal rows; only the former are in before/after/reasons. */
   removed: FunnelRemoval[];
   /** Reason → count (for the summary line). */
   reasons: { reason: string; n: number }[];
@@ -235,6 +236,8 @@ function percentiles(vals: { sym: string; r: number }[]): Map<string, number> {
 export function runFunnel(rows: FunnelRow[], market: MarketId, params: FunnelParams = defaultFunnelParams(market)): FunnelResult {
   const stages: FunnelStage[] = [];
   let alive = rows;
+  // Counts describe the population: 유니버스 밖 관심·보유 rows are filtered along but not counted.
+  const size = (list: FunnelRow[]) => list.filter((r) => !r.personal).length;
   const stage = (
     id: FunnelStageId,
     label: string,
@@ -247,11 +250,12 @@ export function runFunnel(rows: FunnelRow[], market: MarketId, params: FunnelPar
     const kept: FunnelRow[] = [];
     for (const r of alive) {
       const why = check(r);
-      if (why) removed.push({ symbol: r.symbol, name: r.name, reason: why });
+      if (why) removed.push({ symbol: r.symbol, name: r.name, reason: why, ...(r.personal ? { personal: true as const } : {}) });
       else kept.push(r);
     }
     const counts = new Map<string, number>();
     for (const x of removed) {
+      if (x.personal) continue;
       const key = x.reason.replace(/\s*\(.*\)$/, "");
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
@@ -260,8 +264,8 @@ export function runFunnel(rows: FunnelRow[], market: MarketId, params: FunnelPar
       label,
       chapter,
       rule,
-      before: alive.length,
-      after: kept.length,
+      before: size(alive),
+      after: size(kept),
       removed,
       reasons: Array.from(counts, ([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n),
       notes,

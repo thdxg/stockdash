@@ -9,7 +9,7 @@ import usBaseline from "../../../data/universe/us.json";
 import { getDb, dbStatus, type Queryable } from "../db/client";
 import { MARKETS } from "../markets";
 import type { MarketId, Sector } from "../universe";
-import { type CuratedStock, type UniverseMember, buildKrUniverse, buildUsUniverse, universeCounts } from "./build";
+import { type CuratedStock, type UniverseMember, UNIVERSE_MIN_MEMBERS, buildKrUniverse, buildUsUniverse, coreApproximation, inKrPopulation, universeCounts, unmappedIndustries } from "./build";
 import { gicsSectors, naverKrIndexMembers, naverKrIndustryByCode, naverUsIndexMembers } from "./sources";
 
 export * from "./build";
@@ -34,6 +34,8 @@ export async function buildUniverse(market: MarketId, asOf: string): Promise<Uni
     const [kospiAll, kosdaqAll, industryByCode] = await Promise.all([naverKrIndexMembers("KOSPI"), naverKrIndexMembers("KOSDAQ"), naverKrIndustryByCode()]);
     const members = buildKrUniverse({ kospiAll, kosdaqAll, industryByCode, curated: curatedStocks("kr"), asOf });
     notes.push(`한국: 시가총액 5천억 원 이상 보통주 ${members.length}종목 (코스피·코스닥, ${asOf} 조회 기준)`);
+    const unmapped = unmappedIndustries(members);
+    if (unmapped.length) notes.push(`매핑표에 없는 업종 ${unmapped.length}개 (sector-map.ts에 추가 필요, 그동안 업종 안에서만 비교): ${unmapped.join(", ")}`);
     return { members, notes, ms: Date.now() - t0 };
   }
   const [sp500, ndx100, gics] = await Promise.all([naverUsIndexMembers(".INX"), naverUsIndexMembers(".NDX"), gicsSectors().catch(() => new Map<string, string>())]);
@@ -72,6 +74,7 @@ export async function insertRows(
 }
 
 export async function saveUniverse(market: MarketId, r: UniverseRefresh, asOf: string) {
+  if (r.members.length < UNIVERSE_MIN_MEMBERS[market]) throw new Error(`구성종목이 ${r.members.length}개뿐이라 저장하지 않음`);
   const db = await getDb();
   await db.transaction(async (tx) => {
     await tx.query(`DELETE FROM universe_members WHERE market = $1`, [market]);
@@ -110,18 +113,13 @@ const parseJson = <T,>(v: unknown, fb: T): T => {
   return v as T;
 };
 
-function curatedMembers(market: MarketId): UniverseMember[] {
-  return curatedStocks(market).map((c) => ({
-    market,
-    symbol: c.symbol,
-    name: c.name,
-    sources: ["core"],
-    sectorId: c.sectorId,
-    industry: null,
-    sectorBasis: "curated",
-    common: true,
-    asOf: "",
-  }));
+/** Core stocks only (근사), kept to the market's population rule. */
+export function curatedUniverse(market: MarketId, known: UniverseMember[]): { members: UniverseMember[]; notes: string[] } {
+  const { members, dropped } = coreApproximation(market, curatedStocks(market), known);
+  return {
+    members,
+    notes: dropped.length ? [`시총 5천억 원 미만이거나 시총을 모르는 기본 종목 ${dropped.length}개는 모집단에서 제외: ${dropped.map((d) => d.name).join(", ")}`] : [],
+  };
 }
 
 /**
@@ -130,7 +128,10 @@ function curatedMembers(market: MarketId): UniverseMember[] {
  * as soon as this version is deployed.
  */
 function currentRule(market: MarketId, rows: Record<string, unknown>[]): boolean {
-  return market !== "kr" || rows.every((r) => parseJson<string[]>(r.sources, []).includes("marketCap"));
+  return (
+    market !== "kr" ||
+    rows.every((r) => parseJson<string[]>(r.sources, []).includes("marketCap") && inKrPopulation({ common: Boolean(r.common), marketCap: r.market_cap == null ? null : Number(r.market_cap) }))
+  );
 }
 
 /** The stored universe, else the committed baseline, else the curated sector stocks. */
@@ -165,7 +166,8 @@ export async function loadUniverse(market: MarketId): Promise<UniverseInfo> {
   }
   const base = BASELINE[market];
   if (base.length) return { origin: "baseline", asOf: base[0]?.asOf ?? null, notes: ["현재 규칙으로 저장된 유니버스 없음: 저장소에 커밋된 기준 목록 사용"], members: base };
-  return { origin: "curated", asOf: null, notes: ["확장 유니버스 없음: 기본 추적 종목만 사용"], members: curatedMembers(market) };
+  const cur = curatedUniverse(market, []);
+  return { origin: "curated", asOf: null, notes: ["확장 유니버스 없음: 기본 추적 종목으로 근사", ...cur.notes], members: cur.members };
 }
 
 /** The market's sectors with member stocks from the universe (sector ETF stays from universe.ts). */

@@ -2,6 +2,9 @@
 // volume increase and a breakout. The rules come from 임감독's videos as the owner
 // settled them on 2026-12-26 (five required conditions, three reference ones).
 //
+// A separate strategy from 추천종목 (chart decisions): neither list filters, ranks or explains the
+// other. scripts/check-strong.ts fails if the two sides import each other.
+//
 // Outside the book: this is NOT 「차트로 결정한다」. It reads price bars only and never
 // changes A–F types, wait flags or 매수 검토/관망/배제. Every number is a 가정값 tagged
 // STRONG_ASSUMPTIONS_VERSION; changing one means a new version.
@@ -42,6 +45,8 @@ export const STRONG_SIGNAL_KO: Record<StrongSignal, { short: string; label: stri
 };
 
 export type StrongFacts = {
+  /** Trading date of the confirmed bar the facts are from. */
+  date: string;
   /** null = not checked (never counted as met). */
   signals: Record<StrongSignal, boolean | null>;
   /** Signals met, required and reference together. */
@@ -102,8 +107,9 @@ export function strongFacts(bars: Bar[], index: Bar[], foreign5d: number | null 
     foreign: foreign5d == null ? null : foreign5d > 0,
   };
   return {
+    date: dayKey(last.t),
     signals,
-    n: STRONG_SIGNALS.filter((k) => signals[k] === true).length,
+    n: countSignals(signals),
     close: last.c,
     dayChange: last.c / bars[i - 1].c - 1,
     dayExcess,
@@ -115,6 +121,7 @@ export function strongFacts(bars: Bar[], index: Bar[], foreign5d: number | null 
   };
 }
 
+const countSignals = (s: StrongFacts["signals"]) => STRONG_SIGNALS.filter((k) => s[k] === true).length;
 const dayKey = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
 
 export type StrongInput = {
@@ -140,20 +147,53 @@ export type StrongList = {
   /** Met the five required conditions, before the per-tier cap. */
   passed: number;
   picks: StrongPick[];
+  /** Met them too, ranked after the cap. Missing on snapshots stored before it was kept. */
+  rest?: StrongPick[];
+  /** Trading date of the list (last confirmed close); null when nothing could be computed. */
+  tradeDate?: string | null;
 };
+
+/** What the ranking needs of a stock that met the required conditions. */
+type Ranked = Pick<StrongPick, "tier" | "n" | "dayExcess" | "rank">;
+
+/** Per tier: more signals first, then the stronger day. `picks` = within the cap, `rest` = after it. */
+export function rankStrong<T extends Omit<Ranked, "rank">>(rows: T[]): { picks: (T & { rank: number })[]; rest: (T & { rank: number })[] } {
+  const ranked = (["large", "mid"] as const).flatMap((tier) =>
+    rows
+      .filter((r) => r.tier === tier)
+      .sort((a, b) => b.n - a.n || b.dayExcess - a.dayExcess)
+      .map((r, i) => ({ ...r, rank: i + 1 })),
+  );
+  return { picks: ranked.filter((r) => r.rank <= STRONG_ASSUMED.perTier), rest: ranked.filter((r) => r.rank > STRONG_ASSUMED.perTier) };
+}
+
+/** Net 5-session foreign buying by symbol; null or absent = 미확인. */
+export type ForeignFlows = Map<string, number | null>;
+
+/** Sets the foreign signal where a value is known; without one the stock keeps what it had. */
+export function withForeign<T extends Pick<StrongPick, "symbol" | "signals" | "n">>(rows: T[], flows: ForeignFlows): T[] {
+  return rows.map((r) => {
+    const v = flows.get(r.symbol);
+    if (v == null) return r;
+    const signals = { ...r.signals, foreign: v > 0 };
+    return { ...r, signals, n: countSignals(signals) };
+  });
+}
+
+/** The list with known foreign flows applied: same required conditions, re-ranked. */
+export function applyForeign(list: StrongList, flows: ForeignFlows): StrongList {
+  return { ...list, ...rankStrong(withForeign([...list.picks, ...(list.rest ?? [])], flows)) };
+}
 
 /** Required conditions, then per tier: more signals first, then the stronger day. */
 export function strongList(rows: StrongInput[]): StrongList {
   const scanned = rows.filter((r): r is StrongInput & { facts: StrongFacts } => r.facts != null);
   const passed = scanned.filter((r) => STRONG_REQUIRED.every((k) => r.facts.signals[k] === true));
-  const picks = (["large", "mid"] as const).flatMap((tier) =>
-    passed
-      .filter((r) => ((r.marketCap ?? 0) >= STRONG_ASSUMED.largeCap ? "large" : "mid") === tier)
-      .sort((a, b) => b.facts.n - a.facts.n || b.facts.dayExcess - a.facts.dayExcess)
-      .slice(0, STRONG_ASSUMED.perTier)
-      .map(({ facts, ...r }, i) => ({ ...r, ...facts, tier, rank: i + 1 })),
+  const ranked = rankStrong(
+    passed.map(({ facts, ...r }) => ({ ...r, ...facts, tier: ((r.marketCap ?? 0) >= STRONG_ASSUMED.largeCap ? "large" : "mid") as StrongTier })),
   );
-  return { version: STRONG_ASSUMPTIONS_VERSION, scanned: scanned.length, skipped: rows.length - scanned.length, passed: passed.length, picks };
+  const tradeDate = scanned.reduce<string | null>((max, r) => (max == null || r.facts.date > max ? r.facts.date : max), null);
+  return { version: STRONG_ASSUMPTIONS_VERSION, scanned: scanned.length, skipped: rows.length - scanned.length, passed: passed.length, ...ranked, tradeDate };
 }
 
 /**

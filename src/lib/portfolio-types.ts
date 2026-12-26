@@ -1,6 +1,7 @@
 // Shared types and constants for the private operations side (settings, plans,
 // positions, journal, watchlist). Pure module: safe to import from client components.
 
+import { isKrxBareCode } from "./krx-code";
 import type { ExitPlan } from "./exits/rules";
 import type { HoldCard } from "./hold/rules";
 import { DEFAULT_PORTFOLIO_SETTINGS, mergePortfolioSettings, type PortfolioSettings } from "./exposure/settings";
@@ -19,8 +20,8 @@ export function marketOf(symbol: string): Market {
 
 export function normalizeSymbol(raw: string): string {
   const s = raw.trim().toUpperCase();
-  // A bare 6-digit KRX code defaults to KOSPI (.KS); the owner can type .KQ explicitly.
-  if (/^\d{6}$/.test(s)) return `${s}.KS`;
+  // A bare KRX code defaults to KOSPI (.KS); the owner can type .KQ explicitly.
+  if (isKrxBareCode(s)) return `${s}.KS`;
   return s;
 }
 

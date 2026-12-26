@@ -40,7 +40,7 @@ export function Section({
 const UNIVERSE_LABEL: Record<Snapshot["universe"]["origin"], string> = {
   db: "확장 유니버스",
   baseline: "확장 유니버스 (기준 목록)",
-  curated: "기본 추적 종목만",
+  curated: "기본 추적 종목 (근사)",
 };
 
 export function AsOf({ snap }: { snap: Snapshot }) {

@@ -6,7 +6,12 @@
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildKrUniverse, buildUsUniverse, krCommon, universeCounts, type UniverseMember } from "../src/lib/stock-universe/build";
+import { UNIVERSE_ASSUMED, UNIVERSE_MIN_MEMBERS, buildKrUniverse, buildUsUniverse, coreApproximation, inKrPopulation, krCommon, universeCounts, unmappedIndustries, type UniverseMember } from "../src/lib/stock-universe/build";
+import { MIGRATIONS, SCHEMA_VERSION } from "../src/lib/db/schema";
+import { isKrxSymbol } from "../src/lib/krx-code";
+import { MARKETS, isKrxCode } from "../src/lib/markets";
+import { isNaverSymbol } from "../src/lib/market-data";
+import { curatedUniverse, resolveSectors } from "../src/lib/stock-universe";
 import type { KrListItem, UsListItem } from "../src/lib/stock-universe/sources";
 import { detectRevision, expectedSessionDate, plan } from "../src/lib/prices/ingest";
 import type { SymbolState } from "../src/lib/prices/store";
@@ -24,7 +29,8 @@ const ok = (label: string) => {
 // ------------------------------------------------------------ universe
 assert.equal(krCommon("005930", "삼성전자"), true);
 assert.equal(krCommon("005935", "삼성전자우"), false);
-assert.equal(krCommon("0126Z0", "삼성전자"), false);
+assert.equal(krCommon("0126Z0", "삼성에피스홀딩스"), true, "newer codes carry letters");
+assert.equal(krCommon("00680K", "미래에셋증권2우B"), false);
 assert.equal(krCommon("123450", "하나스팩10호"), false);
 assert.equal(krCommon("069500", "KODEX 200", true), false);
 ok("krCommon: preferred, SPAC and ETF are not common stock");
@@ -77,10 +83,59 @@ assert.equal(sym("247540.KQ")?.marketCap, 5e12);
 ok("buildKrUniverse: every KOSPI/KOSDAQ common stock at or above 5천억 원, core stocks included only while they qualify");
 
 const baseline = JSON.parse(readFileSync(new URL("../data/universe/kr.json", import.meta.url), "utf8")) as UniverseMember[];
-assert.ok(baseline.length > 250, "the committed list passes the cron's own guard");
+assert.ok(baseline.length >= UNIVERSE_MIN_MEMBERS.kr, "the committed list passes the cron's own guard");
 assert.equal(new Set(baseline.map((m) => m.symbol)).size, baseline.length);
 assert.ok(baseline.every((m) => m.common && m.sources.includes("marketCap") && (m.marketCap ?? 0) >= LINE));
 ok(`committed Korean list follows the same rule (${baseline.length} stocks)`);
+
+// ------------------------------------------------------------ one Korean population everywhere
+assert.equal(UNIVERSE_ASSUMED.krMinMarketCap, LINE, "5천억 원 (owner decision): changing it is a new 가정값 version");
+assert.equal(inKrPopulation({ common: true, marketCap: null }), false, "unknown market cap is not a member");
+assert.equal(inKrPopulation({ common: false, marketCap: 9e14 }), false);
+for (const m of baseline) assert.ok(isKrxSymbol(m.symbol) && isKrxCode(m.symbol) && isNaverSymbol(m.symbol), `${m.symbol} ${m.name}: not recognized as a KRX stock`);
+ok("every member, letters in the code included, is a KRX stock to prices and labels");
+
+assert.ok(baseline.every((m) => m.industry), "every member has its 업종");
+assert.deepEqual(unmappedIndustries(baseline), [], "add new 업종 to sector-map.ts (null when no sector ETF follows them)");
+const sectorIds = new Set(MARKETS.kr.sectors.map((s) => s.id));
+assert.ok(baseline.every((m) => m.sectorId == null || sectorIds.has(m.sectorId)));
+const inSectors = resolveSectors("kr", baseline).flatMap((s) => s.stocks);
+const inBaseline = new Set(baseline.map((m) => m.symbol));
+assert.ok(inSectors.every((s) => inBaseline.has(s)) && new Set(inSectors).size === inSectors.length, "sector members come from the population, once each");
+ok(`업종: no gaps, ${inSectors.length} of ${baseline.length} in a sector with an ETF`);
+
+// No stored prices: core stocks stand in for the population, but never stocks outside it.
+const known = [{ ...krU[0], symbol: "000001.KS", marketCap: LINE }, { ...krU[0], symbol: "000002.KS", marketCap: LINE - 1 }];
+const core = ["000001.KS", "000002.KS", "000003.KS"].map((symbol) => ({ symbol, name: symbol, sectorId: "semis" }));
+const approx = coreApproximation("kr", core, known);
+assert.deepEqual(approx.members.map((m) => m.symbol), ["000001.KS"]);
+assert.deepEqual(approx.dropped.map((m) => m.symbol), ["000002.KS", "000003.KS"], "below the line, or cap unknown");
+assert.equal(coreApproximation("us", core, []).members.length, 3, "US keeps its core stocks");
+const curatedNow = curatedUniverse("kr", baseline);
+assert.ok(curatedNow.members.length > 0 && curatedNow.members.every((m) => inKrPopulation(m)));
+ok(`curated fallback (근사): only core stocks in the population (${curatedNow.members.length})`);
+
+// Everything that ranks or counts Korean stocks takes its members from loadUniverse / the snapshot.
+{
+  const src = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), "utf8");
+  const snap = src("lib/snapshot.ts");
+  assert.match(snap, /const population = uni\.members\.filter/, "population = universe members with current bars");
+  for (const [what, re] of [
+    ["시장 폭·신고신저", /const breadthHistories = population\./],
+    ["업종 폭·RS", /resolveSectors\(marketId, uni\.members\)/],
+    ["RS 백분위", /assignRsPercentiles\(population\.map/],
+    ["판정·판정 기록", /const analyzed = population\.map/],
+    ["퍼널·스크리너", /return uni\.members\.map\(\(m\) => \{/],
+    ["강한종목", /strongPicks\(uni\.members,/],
+  ] as const) assert.match(snap, re, what);
+  assert.ok(!/personalSymbols|portfolio-store/.test(snap), "watch/held stocks never enter the snapshot");
+  assert.match(src("lib/decision-log.ts"), /snap\.stocks\.map/, "the record is the snapshot's stocks");
+  ok("breadth, sectors, RS, decisions, funnel and 강한종목 read the same members");
+}
+
+assert.equal(SCHEMA_VERSION, MIGRATIONS.at(-1)!.version);
+assert.deepEqual(MIGRATIONS.map((m) => m.version), MIGRATIONS.map((_, i) => i + 1), "versions in order, none skipped");
+ok(`schema v${SCHEMA_VERSION}: every migration is applied to an existing database`);
 
 const us = (symbol: string, trbc: string | null = null): UsListItem => ({ symbol, name: symbol, nameKo: symbol, trbc, quote: null });
 const usU = buildUsUniverse({
@@ -237,8 +292,12 @@ const base = runFunnel(rows, "us");
 const withMine = runFunnel([...rows, row("MINE", { personal: true, ret: 10 })], "us");
 for (const [k, v] of Object.entries(base.sectorRsPct)) assert.equal(withMine.sectorRsPct[k], v, `${k} unchanged`);
 assert.equal(withMine.sectorRsPct.MINE, 100);
+const withBad = runFunnel([...rows, row("MINE2", { personal: true, rsPct: 1 })], "us");
+for (const w of [withMine, withBad])
+  assert.deepEqual(w.stages.map((s) => [s.before, s.after, s.reasons]), base.stages.map((s) => [s.before, s.after, s.reasons]), "stage counts are the universe's");
+assert.ok(withMine.survivors.includes("MINE") && withBad.stages[1].removed.some((r) => r.symbol === "MINE2" && r.personal), "still filtered and shown");
 assert.equal(percentileAgainst([1, 2, 3, 4], 2.5), 50);
-ok("personal (watch/held) rows do not change universe percentiles");
+ok("personal (watch/held) rows do not change universe percentiles or counts");
 
 // ------------------------------------------------------------ validation spans
 const spans = versionSpans([

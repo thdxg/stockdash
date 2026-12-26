@@ -63,11 +63,12 @@ These are unvalidated rules, not financial advice.
 Chart layer (ch12 선정 흐름, ch14 기본 필터). A wider universe changes breadth, RS percentiles and the decisions computed from them, so it shipped as `가정값 v5`; `/validation` shows where each rule version and universe starts.
 
 **Universe** (`src/lib/stock-universe/`, `data/universe/*.json`)
-- Korea (`가정값 v7`, since 2026-12-26): **every KOSPI/KOSDAQ common stock with a market cap of at least KRW 500B** (`UNIVERSE_ASSUMED.krMinMarketCap`, 가정값), 460 stocks on 2026-12-24. The count moves with market caps at each weekly refresh. Core stocks keep their hand-picked sector while they qualify and leave when they do not. Until v6 it was KOSPI 200 + the 150 largest KOSDAQ stocks + the top 50 by trading value + core (361): breadth, RS percentiles and decisions before and after v7 are different hypotheses and `/validation` keeps them apart.
+- Korea (`가정값 v7`, since 2026-12-26): **every KOSPI/KOSDAQ common stock with a market cap of at least KRW 500B** (`UNIVERSE_ASSUMED.krMinMarketCap`, 가정값), 464 stocks on 2026-12-26. The count moves with market caps at each weekly refresh. Core stocks keep their hand-picked sector while they qualify and leave when they do not. Until v6 it was KOSPI 200 + the 150 largest KOSDAQ stocks + the top 50 by trading value + core (361): breadth, RS percentiles and decisions before and after v7 are different hypotheses and `/validation` keeps them apart.
 - US: S&P 500 ∪ Nasdaq-100 (Naver `index/.INX|.NDX/enrollStocks`), deduplicated, + core stocks.
-- Common stock: KRX codes ending in 0, not 스팩, not ETF (preferred shares stay out of breadth and fail the funnel's basic filter).
-- Sectors: Korean stocks take Naver's 업종 (79 groups) mapped to the sector ids by `KR_INDUSTRY_SECTOR` in `src/lib/stock-universe/sector-map.ts` (editable; unmapped industries keep the raw industry as their peer group). US stocks take the GICS sector (datasets/s-and-p-500-companies) → SPDR sector ETF, else an approximate TRBC mapping (Nasdaq-100-only names). Core stocks keep their hand-picked sector. Changing a mapping changes sector breadth: bump `ASSUMPTIONS_VERSION`.
-- Refresh: `NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts [kr|us]` rewrites `data/universe/<market>.json` (the committed fallback) and the `universe_members` table; the weekly cron `/api/cron/universe?market=` (Saturday 23:20/23:25 UTC) refreshes the table and refuses to save a list that shrank below 250 (KR) / 400 (US) members. Korean rows stored under the old rule are ignored, so the committed list applies until the first refresh after v7 is deployed. The committed Korean list was built from a 2026-12-24 closing snapshot: 109 newly added stocks have no 업종 yet and get one at that refresh. 2026-12-21 run (old Korean rule): KR 361 members (KOSPI 200 200, KOSDAQ approx 150, value top 50, core 76; overlaps counted once; 289 with a mapped sector) in 17.8 s; US 518 (S&P 500 503, Nasdaq-100 101, core 69; GICS 434, TRBC 15) in 2.5 s.
+- Common stock: KRX codes ending in 0, newer codes with letters included (`0126Z0`, `src/lib/krx-code.ts`), not 스팩, not ETF (preferred shares stay out of breadth and fail the funnel's basic filter).
+- Sectors: Korean stocks take Naver's 업종 (79 groups) mapped to the sector ids by `KR_INDUSTRY_SECTOR` in `src/lib/stock-universe/sector-map.ts` (editable; industries that no sector ETF follows, such as 식품 or 전자장비와기기, are listed as `null` and keep the 업종 as their peer group; the refresh prints 업종 missing from the map and `check-universe.ts` fails on them). US stocks take the GICS sector (datasets/s-and-p-500-companies) → SPDR sector ETF, else an approximate TRBC mapping (Nasdaq-100-only names). Core stocks keep their hand-picked sector. Changing a mapping changes sector breadth: bump `ASSUMPTIONS_VERSION`.
+- Refresh: `NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts [kr|us]` rewrites `data/universe/<market>.json` (the committed fallback) and, with `DATABASE_URL`, the `universe_members` table (`--no-db` skips it); the weekly cron `/api/cron/universe?market=` (Saturday 23:20/23:25 UTC) refreshes the table and refuses to save a list that shrank below 250 (KR) / 400 (US) members. Stored Korean rows that do not follow the current rule are ignored, so the committed list applies until the first refresh after a rule change. 2026-12-26 run: KR 464 members in 21 s, all with a 업종, 351 in a sector with an ETF.
+- **One population**: breadth, RS percentiles, sectors, 52-week highs/lows, decisions and their record, the funnel's counts and 강한종목 all read the same members. Without stored prices the core stocks stand in for it, labeled **근사**, and Korean core stocks below KRW 500B (or with an unknown market cap) are left out.
 
 **Price store** (`src/lib/prices/`, schema v7)
 - `price_bars` holds confirmed daily bars only (symbol, exchange-local date, OHLCV). `price_symbols` keeps per-symbol state (stored range, last success, failures, re-backfills), `price_runs` one row per batch.
@@ -119,12 +120,18 @@ Chart layer, following `docs/chart-lessons/README.md` item 17 (which also lists 
 
 `src/lib/strong/`: a daily list of stocks that beat the market with a volume increase and a breakout, after 임감독's videos. Version tag `강한종목 가정값 v1` (`STRONG_ASSUMPTIONS_VERSION`). It reads the snapshot's confirmed bars and never changes A–F types, wait flags or 매수 검토/관망/배제.
 
+**추천종목과 강한종목발굴은 별개 전략, 상호 필터 금지.** They share the population and the bars, nothing else: neither list filters, ranks or explains the other (`check-strong.ts` fails if one imports or cites the other).
+
 - **Required (5)**: trading value ≥ 1.5× the mean of the 20 sessions before; 5- and 20-session return above the stock's index (코스피 or 코스닥, matched by date); close above a rising 5-day average; close above the highest close of the previous 20 sessions.
-- **Reference (3)**: daily excess ≥ 3%p; foreign net buying over 5 sessions (**미확인**: no per-stock flow source is connected, so it never counts as met); 초기 후보 when the close is within 50% of the 60-session closing low, else 늦음 (a label, not a filter).
+- **Reference (3)**: daily excess ≥ 3%p; foreign net buying over 5 sessions (from the Kiwoom worker, below; **미확인** without a value, and then it does not count as met); 초기 후보 when the close is within 50% of the 60-session closing low, else 늦음 (a label, not a filter).
 - **List**: 대형 (≥ KRW 5T) and 중소형, up to 15 each, more signals first, then the stronger day. Trading value is close × volume, as elsewhere in this app.
-- **Themes**: `data/themes/kr.json` (theme-ETF holdings and hand-written entries, static, dated), else the 업종. Not the reason a stock rose.
+- **Foreign flows**: after 18:20 KST the worker asks Kiwoom (`ka10059`) once per candidate and stores the 5-session net in `stock_foreign_flows`. The page and the day's record are then re-ranked with it; a value never adds or removes a candidate. Missing sessions or a failed lookup stay 미확인.
+- **Daily record**: the KR decision cron also writes every candidate of the confirmed close to `strong_snapshots` (schema v16: symbol, rank, tier, signals, 가정값 version, universe; one set per date, replaced on a re-run). `/validation` compares the listed stocks with the population's mean over 5, 20 and 60 trading days, with N, per version.
+- **Themes**: `data/themes/kr.json` (`manual` = hand-written, `auto` = holdings of 16 theme ETFs), else the 업종. Not the reason a stock rose. `/strong` shows the source and date and warns when the date is more than 30 days old.
+  - Refresh (monthly): `NODE_USE_ENV_PROXY=1 npx tsx scripts/update-themes.ts` (`--dry` only prints the changes), look over the printed changes, run `npm run check:all`, commit. It downloads the ETF holdings from the source repository named in the file, rewrites `auto` and the date, keeps `manual`, and refuses a broken or much smaller source.
+  - By hand, when the source is gone: save a holdings file in the same format and pass `--file=<path>`, or edit `auto` in the JSON and set `asOf` to the date you checked it. `manual` is always edited by hand.
 - **Record** (2026-09-11 ~ 12-24, measured outside this app): 16 of the 24 stocks from the videos were listed; the list trailed the average of its population by 0.8%p after 5 sessions and 2.9%p after 20. Not a validated signal.
-- Snapshots stored before this existed have no `strong` field; the page says so until the next build. Checks: `npx tsx scripts/check-strong.ts`.
+- Snapshots stored before this existed have no `strong` field; the page says so until the next build. Checks: `npx tsx scripts/check-strong.ts` (rules) and `scripts/check-strong-store.ts` (record and flows on an embedded database).
 
 ## Events and disclosures (outside the book)
 
@@ -236,10 +243,10 @@ Outside the book: portfolio concentration and risk across the three accounts. Ev
 
 ### Kiwoom sync for 일반-시스템 (`/broker`, `worker/`)
 
-Outside the book: broker plumbing. Thresholds are 가정값 tagged `BROKER_ASSUMPTIONS_VERSION` (`연동 가정값 v1`, `src/lib/broker/rules.ts`). Nothing here changes chart-layer outputs. **Orders are never sent automatically.**
+Outside the book: broker plumbing. Thresholds are 가정값 tagged `BROKER_ASSUMPTIONS_VERSION` (`연동 가정값 v2`, `src/lib/broker/rules.ts`; v2 adds the timing and limits of the foreign-flow lookup). Nothing here changes chart-layer outputs. **Orders are never sent automatically.**
 
 - **Split**: Kiwoom's REST API only answers from a registered fixed IP, so a separate worker (`worker/`, `npm run worker`) runs on that server and writes to the same Postgres. The web app (Vercel) holds no Kiwoom keys; `/broker` only reads what the worker stored and can leave a "sync now" request. Setup, IP registration, env vars, systemd/pm2 and key handling: [`worker/README.md`](worker/README.md).
-- **Worker**: keys from env only (`KIWOOM_APP_KEY`, `KIWOOM_APP_SECRET`, `KIWOOM_ACCOUNT`, `KIWOOM_MODE=mock|real`; mock → real is that one line). Token issue/refresh/revoke, serialized calls with a minimum spacing, retries with backoff on 429/1700/5xx/network (never for orders), one token re-issue on 8005, `cont-yn`/`next-key` paging, JSON logs with secrets scrubbed. Schedule: every `SYNC_INTERVAL_MIN` (10) minutes in the KRX session, plus 15:45 and 18:15 KST.
+- **Worker**: keys from env only (`KIWOOM_APP_KEY`, `KIWOOM_APP_SECRET`, `KIWOOM_ACCOUNT`, `KIWOOM_MODE=mock|real`; mock → real is that one line). Token issue/refresh/revoke, serialized calls with a minimum spacing, retries with backoff on 429/1700/5xx/network (never for orders), one token re-issue on 8005, `cont-yn`/`next-key` paging, JSON logs with secrets scrubbed. Schedule: every `SYNC_INTERVAL_MIN` (10) minutes in the KRX session, plus 15:45 and 18:15 KST; 강한종목 foreign flows once after 18:20.
 - **Sync** (`kt00001` 예수금, `kt00018` 잔고, `ka10076` 당일 체결; field mapping in `worker/kiwoom/tr.ts`, to check against the official guide with `npm run worker -- check`): the 일반-시스템 KRW balance becomes 추정예탁자산 / D+2 추정예수금; per broker order only the not-yet-applied cumulative fill is applied (`broker_orders`, one transaction with the position/journal change). A buy opens a position from the code's 실행 대기 plan (stop and targets carried over, plan → 체결됨), else adds to the same order's position, else creates a position without plan or stop. A sell closes positions oldest first and writes a journal row tagged `키움 자동` with the reason and review left for the owner. Fees and tax come from the fill, else the settings' rates, marked 추정. US: not synced (mock is KRX only and no REST overseas TR was confirmed); shown as 미지원.
 - **Reconciliation and alerts** (`src/lib/alerts/broker-alerts.ts`, `loadBrokerAlerts()`): 앱에 없는 보유 (계획 없는 매수), 수량 불일치, 앱에만 있는 포지션, 손절가 미설정, 계획 없는 매수; 동기화 멈춤 when no success since it was expected (session: 30 min; after a close sync: 30 min grace; worker heartbeat: 5 min) and 동기화 실패.
 - **Order drafts**: each 실행 대기 일반-시스템 plan becomes a copyable draft (code, 매수, qty, limit = entry rounded down to the KRX tick, stop reservation as a 스톱지정가 with the limit 5 ticks below, kt10000 bodies for reference) only if per-trade risk, open risk and exposure pass the risk budget and the account's weight, stop-distance and cash limits; an unloadable budget or a holding without a stop refuses the draft. The worker's order API (`worker/kiwoom/orders.ts`) refuses unless `ORDER_EXECUTION_ENABLED=true`, and it stays off in this stage.
@@ -366,7 +373,7 @@ Login-protected (운용 menu). Shows the open alerts as of the last detection (m
 
 **First deploy**
 
-1. Add the variables above and redeploy. Tables are created on first use (schema v13).
+1. Add the variables above and redeploy. Tables are created on first use (schema v16).
 2. Backfill once against the production database: `DATABASE_URL=… NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts` then `… npx tsx scripts/backfill-prices.ts all` (or let the price crons backfill over a few days). With `DART_API_KEY` set, also call `/api/cron/dart-corp` once (or run `scripts/refresh-dart-corp.ts`) so Korean disclosures do not wait for Saturday.
 3. Open `/alerts` → 지금 점검: the 환경변수 and 크론 rows should be clear.
 4. Log in and fill `/settings` (accounts, balances, risk rules; optionally save funnel cutoffs from `/screener`).
@@ -376,7 +383,7 @@ Login-protected (운용 menu). Shows the open alerts as of the last detection (m
 | Route | UTC | KST | What |
 | --- | --- | --- | --- |
 | `/api/cron/prices?market=kr&batch=1..4` | 06:40, 06:50, 07:00, 07:10 | 15:40–16:10 | KR daily bars |
-| `/api/cron/record-decisions?market=kr` | 07:30 | 16:30 | KR decision record |
+| `/api/cron/record-decisions?market=kr` | 07:30 | 16:30 | KR decision record + 강한종목 list |
 | `/api/cron/gate` | 07:45 | 16:45 | Account equity snapshot (`/gate`) |
 | `/api/cron/prices?market=us&batch=1..4` | 21:10, 21:20, 21:30, 21:40 | 06:10–06:40 (+1) | US daily bars |
 | `/api/cron/record-decisions?market=us` | 22:00 | 07:00 (+1) | US decision record |
@@ -385,7 +392,7 @@ Login-protected (운용 menu). Shows the open alerts as of the last detection (m
 
 The price routes skip holidays by themselves (expected session from the calendar). On the Hobby plan cron times are accurate only to the hour.
 
-**Worker** (Kiwoom, 일반-시스템): run `npm run worker` on an always-on machine with the worker variables; it syncs every `SYNC_INTERVAL_MIN` minutes during the KRX session (holiday-aware) plus 15:45 and 18:15 KST. Start with `KIWOOM_MODE=mock`, clear the mock data on `/broker`, then switch to `real`. It never places orders.
+**Worker** (Kiwoom, 일반-시스템): run `npm run worker` on an always-on machine with the worker variables; it syncs every `SYNC_INTERVAL_MIN` minutes during the KRX session (holiday-aware) plus 15:45 and 18:15 KST, and looks up 강한종목 foreign flows after 18:20. Start with `KIWOOM_MODE=mock`, clear the mock data on `/broker`, then switch to `real`. It never places orders.
 
 **Scheduled tasks** (Claude, outside this repo)
 
@@ -394,7 +401,9 @@ The price routes skip holidays by themselves (expected session from the calendar
 
 **Yearly (December)**: `npm run holidays:update -- <next year> <year after>`, check the KRX year-end and NYSE holiday announcements against the printed checklist, add manual entries (elections, 임시공휴일, 수능 date) to the JSON, run `npm run check:all`, commit.
 
-**Before every commit**: `npm run lint`, `npm run build`, `npm run check:all` (15 checks: rules, the holiday file and the broker end-to-end flow on an embedded database; no network).
+**Monthly**: refresh the theme data (`scripts/update-themes.ts`, see 강한종목발굴).
+
+**Before every commit**: `npm run lint`, `npm run build`, `npm run check:all` (17 checks: rules, the holiday file and the broker end-to-end flow on an embedded database; no network).
 
 ## Develop
 

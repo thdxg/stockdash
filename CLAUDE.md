@@ -13,6 +13,21 @@ The app is a one-person investment system with three accounts: **IRP**, **일반
 
 The outside layer may *read* chart-layer outputs (e.g. the IRP risk target uses the market stage), but must never change them: chart decisions, A–F types and wait flags are computed the same way whatever the account or allocation says.
 
+### Two separate strategies: 추천종목 and 강한종목발굴
+
+**추천종목과 강한종목발굴은 별개 전략이다. 상호 필터 금지.** (owner decision)
+
+- 추천종목 (`/picks`, home, screener, funnel) = the chart judgement above. 강한종목발굴 (`/strong`, `src/lib/strong/`) = its own rules, outside the book, with its own version tag (`STRONG_ASSUMPTIONS_VERSION`).
+- Never filter, rank, score or label one by the other's result, and never cite one as a reason for the other. They share only the population and the confirmed bars. `scripts/check-strong.ts` fails when either side imports or cites the other.
+- Both use the one Korean population: common stocks (KOSPI/KOSDAQ) with a market cap of at least KRW 500B. Breadth, RS percentiles, sectors, decisions, the decision log, funnel and 강한종목 all take it from `uni.members`; watched/held stocks outside it are analysed and shown but never counted. `scripts/check-universe.ts` guards this.
+
+## 가정값 version rules
+
+- **Bundle changes**: collect 가정값 changes and ship them together under one new version, not one version per tweak. Every bump splits the records on `/validation` and restarts N.
+- **Never the same number on two branches**: before bumping, check the version on `main` and on the other open branches and take the next free number. If two branches collide, the one merged later is renumbered before the merge.
+- A number that already has recorded trading days is frozen: any further change of a number, population or sector mapping needs a new version.
+- `claude/remove-trading-value-floor`: **do not merge**. It also calls itself `가정값 v7`, which `main` uses for the 5천억 population. If the owner ever decides to merge it, renumber it to `가정값 v8` first; v8 stays reserved for it.
+
 ## Analysis gold standard (chart judgement): 「차트로 결정한다」
 
 All chart-judgement analysis, scoring, signals and related UI must follow the lessons from the chart-trading book 「차트로 결정한다」, distilled in `docs/chart-lessons/`.

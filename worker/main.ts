@@ -3,17 +3,20 @@
 //
 //   npm run worker            # run: loop forever (장중 N분 간격 + 장 마감 후 + 화면의 '지금 동기화')
 //   npm run worker -- once    # one sync now, then exit
+//   npm run worker -- flows   # 강한종목 candidates' foreign 5-day net buying once, then exit
 //   npm run worker -- check   # token + read-only TRs, prints the response field names; writes nothing
 //
 // Environment: KIWOOM_APP_KEY, KIWOOM_APP_SECRET, KIWOOM_ACCOUNT, KIWOOM_MODE=mock|real,
 // DATABASE_URL, optional SYNC_INTERVAL_MIN, ORDER_EXECUTION_ENABLED (default false). See worker/README.md.
 
 import { BROKER_ASSUMED, BROKER_ASSUMPTIONS_VERSION, dueSync, kst } from "../src/lib/broker/rules";
+import { lastClosedSession } from "../src/lib/calendar";
 import { getBrokerState, lastRunOfKind, workerHeartbeat } from "../src/lib/broker/store";
 import { BROKER_MODE_LABEL } from "../src/lib/portfolio-types";
 import { ConfigError, loadConfig, maskAccount } from "./config";
 import { KiwoomClient } from "./kiwoom/client";
-import { fetchBalance, fetchDeposit, fetchTodayFills, shapeOf } from "./kiwoom/tr";
+import { recentSessions, runFlows, type FlowsState } from "./flows";
+import { fetchBalance, fetchDeposit, fetchForeignNet, fetchTodayFills, shapeOf } from "./kiwoom/tr";
 import { createLogger } from "./log";
 import { runSync } from "./sync";
 
@@ -52,6 +55,9 @@ async function main() {
       const dep = await fetchDeposit(client);
       const bal = await fetchBalance(client);
       const fills = await fetchTodayFills(client, kst(new Date()).ymd);
+      // Public market data (삼성전자): compare with 네이버 증권 > 투자자별 매매동향.
+      const sessions = recentSessions(lastClosedSession("kr", new Date(), 180));
+      const foreign = await fetchForeignNet(client, "005930", sessions).catch((e) => ({ net: null, note: String((e as Error).message ?? e), raw: {} }));
       console.log(JSON.stringify({
         ok: true,
         mode: cfg.mode,
@@ -60,8 +66,9 @@ async function main() {
         equity: bal.totals.equity,
         holdings: bal.holdings.map((h) => ({ code: h.code, name: h.name, qty: h.qty, avg: h.avgPrice })),
         fills: fills.fills.map((f) => ({ orderNo: f.orderNo, code: f.code, side: f.side, filledQty: f.filledQty, avgPrice: f.avgPrice, fee: f.fee, tax: f.tax })),
+        foreign5d: { code: "005930", sessions, net: foreign.net, note: foreign.note },
         // Compare these with the official guide (tr.ts lists the fields the parser reads).
-        fields: { kt00001: shapeOf(dep.raw), kt00018: shapeOf(bal.raw[0]), ka10076: shapeOf(fills.raw[0]) },
+        fields: { kt00001: shapeOf(dep.raw), kt00018: shapeOf(bal.raw[0]), ka10076: shapeOf(fills.raw[0]), ka10059: shapeOf(foreign.raw) },
         calls: client.calls,
       }, null, 2));
     } catch (e) {
@@ -86,6 +93,13 @@ async function main() {
     return;
   }
 
+  if (cmd === "flows") {
+    const r = await runFlows(client, log, { tradeDate: null, runs: 0, lastRunAt: null }, `kiwoom:${cfg.mode}`, { force: true });
+    await client.revoke();
+    process.exitCode = r && !r.ok ? 1 : 0;
+    return;
+  }
+
   let stopping = false;
   const stop = (sig: string) => {
     log.info("worker stopping", { signal: sig });
@@ -95,6 +109,7 @@ async function main() {
   process.on("SIGINT", () => stop("SIGINT"));
 
   let lastBeat = Date.now();
+  const flows: FlowsState = { tradeDate: null, runs: 0, lastRunAt: null };
   while (!stopping) {
     try {
       if (Date.now() - lastBeat >= HEARTBEAT_MS) {
@@ -108,6 +123,8 @@ async function main() {
         await beat();
         lastBeat = Date.now();
       }
+      // After the account sync, so a slow or failing lookup never delays it.
+      await runFlows(client, log, flows, `kiwoom:${cfg.mode}`, { stopping: () => stopping });
     } catch (e) {
       log.error("loop error", { error: String((e as Error).message ?? e) });
     }

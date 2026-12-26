@@ -17,6 +17,8 @@
 //            → cntr[]: ord_no, stk_cd, stk_nm, io_tp_nm (…매수/…매도), ord_pric, ord_qty,
 //              cntr_pric 체결가, cntr_qty 체결량 (주문 누적), tdy_trde_cmsn 당일매매수수료,
 //              tdy_trde_tax 당일매매세금, ord_stt 주문상태, ord_tm 주문시간
+//   ka10059  종목별투자자기관별요청      /api/dostk/stkinfo  {dt: YYYYMMDD, stk_cd, amt_qty_tp: "2" 수량, trde_tp: "0" 순매수, unit_tp: "1" 단주}
+//            → stk_invsr_orgn[] (newest first): dt 일자, frgnr_invsr 외국인투자자 순매수
 //
 // 해외주식: the REST guide's 국내주식 TRs above are the only ones this worker uses. Whether
 // Kiwoom REST serves US balances/fills could not be confirmed (sources disagree), and 모의투자
@@ -27,6 +29,7 @@ import type { KiwoomClient } from "./client";
 
 export const ACNT = "/api/dostk/acnt";
 export const ORDR = "/api/dostk/ordr";
+export const STKINFO = "/api/dostk/stkinfo";
 
 type Obj = Record<string, unknown>;
 const list = (b: Obj, key: string): Obj[] => (Array.isArray(b[key]) ? (b[key] as Obj[]) : []);
@@ -107,6 +110,26 @@ export async function fetchTodayFills(c: KiwoomClient, tradeDate: string): Promi
       });
     }
   return { fills, raw: pages };
+}
+
+/** Net-buying numbers can carry a doubled sign ("--1,234" = sold). */
+export const netQty = (v: unknown): number | null => knum(typeof v === "string" ? v.trim().replace(/^--/, "-") : v);
+
+/**
+ * Foreign net buying (shares) summed over the given sessions. Every session must be in the
+ * answer with a readable number; otherwise null with the reason, never a partial sum.
+ */
+export async function fetchForeignNet(c: KiwoomClient, code: string, sessions: string[]): Promise<{ net: number | null; note: string | null; raw: Obj }> {
+  const latest = sessions.reduce((a, b) => (a > b ? a : b));
+  const r = await c.call<Obj>("ka10059", STKINFO, { dt: latest.replaceAll("-", ""), stk_cd: code, amt_qty_tp: "2", trde_tp: "0", unit_tp: "1" });
+  const byDate = new Map(list(r.body, "stk_invsr_orgn").map((x) => [s(x.dt), netQty(x.frgnr_invsr)]));
+  let net = 0;
+  for (const d of sessions) {
+    const v = byDate.get(d.replaceAll("-", ""));
+    if (v == null) return { net: null, note: `${d} 외국인 순매수 값 없음`, raw: r.body };
+    net += v;
+  }
+  return { net, note: null, raw: r.body };
 }
 
 /** Field names of a response (for `worker check`: compare with the official guide). */

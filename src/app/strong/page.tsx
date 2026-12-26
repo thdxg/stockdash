@@ -1,10 +1,12 @@
 import { Suspense } from "react";
+import { AlertTriangle } from "lucide-react";
 import { getSnapshot } from "@/lib/snapshot";
 import { getMarketId } from "@/lib/market-pref";
 import { StrongTable } from "@/components/dashboard/strong-section";
 import { AsOf, DataError, PageSkeleton, Section } from "@/components/dashboard/states";
 import { STRONG_ASSUMED, STRONG_RECORD, STRONG_REQUIRED, STRONG_SIGNALS, STRONG_SIGNAL_KO, STRONG_TIER_KO } from "@/lib/strong/rules";
-import { THEMES_AS_OF } from "@/lib/strong/themes";
+import { THEMES_AS_OF, THEMES_MAX_AGE_DAYS, THEMES_SOURCE, themesAgeDays } from "@/lib/strong/themes";
+import { strongForDisplay } from "@/lib/strong/view";
 
 export const metadata = { title: "강한종목발굴 · StockDash" };
 
@@ -25,7 +27,10 @@ async function Strong() {
   }
   const snap = await getSnapshot("kr");
   if (snap.stocks.length === 0) return <DataError snap={snap} />;
-  const s = snap.strong;
+  const s = await strongForDisplay(snap);
+  const candidates = s ? [...s.picks, ...(s.rest ?? [])] : [];
+  const foreignKnown = candidates.filter((p) => p.signals.foreign != null).length;
+  const themesAge = themesAgeDays();
   return (
     <div className="space-y-4 sm:space-y-5">
       <AsOf snap={snap} />
@@ -65,13 +70,24 @@ async function Strong() {
               {STRONG_SIGNALS.filter((k) => !required.includes(k)).map((k) => (
                 <li key={k}>
                   {STRONG_SIGNAL_KO[k].label}
-                  {k === "foreign" && " (종목별 자료가 없어 미확인)"}
+                  {k === "foreign" && ` (키움 종목별 투자자 자료, 장 마감 후 1회. 후보 ${candidates.length}종목 중 ${foreignKnown}종목 확인, 나머지는 미확인)`}
                 </li>
               ))}
               <li>60거래일 최저 종가 대비 50% 이내면 초기 후보, 넘으면 늦음</li>
             </ul>
           </div>
         </div>
+      </Section>
+      <Section title="연관 테마 자료" description={`기준일 ${THEMES_AS_OF}`}>
+        {themesAge > THEMES_MAX_AGE_DAYS && (
+          <p className="mb-2 flex items-center gap-1.5 text-sm text-warning">
+            <AlertTriangle className="size-4 shrink-0" aria-hidden />
+            기준일이 {themesAge}일 지났습니다. 테마 자료를 갱신해 주세요 (scripts/update-themes.ts).
+          </p>
+        )}
+        <p className="text-sm text-muted-foreground">
+          출처: {THEMES_SOURCE}. 종목이 속한 분류이며 오른 이유라는 뜻이 아닙니다. 테마가 없는 종목은 네이버 업종을 적습니다.
+        </p>
       </Section>
       <Section title="읽을 때 주의" description={`과거 확인: ${STRONG_RECORD.period}, 이 앱 밖에서 잰 결과`}>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
@@ -83,7 +99,6 @@ async function Strong() {
             규칙입니다.
           </li>
           <li>매수 검토·관망·배제 판정과 따로 계산합니다. 이 목록은 그 판정을 바꾸지 않습니다.</li>
-          <li>연관 테마는 {THEMES_AS_OF} 기준 분류이며 오른 이유라는 뜻이 아닙니다. 테마가 없는 종목은 업종을 적습니다.</li>
         </ul>
       </Section>
     </div>

@@ -33,6 +33,8 @@ export type FakeState = {
   /** Reject the current token once (code 8005). */
   expireTokenOnce: boolean;
   calls: { apiId: string; contYn: string }[];
+  /** ka10059: code → rows (newest first) of [YYYYMMDD, raw foreign net string]; a missing code answers an error. */
+  foreign: Record<string, [string, string][]>;
   tokensIssued: number;
 };
 
@@ -40,7 +42,7 @@ const pad = (n: number, w = 15) => (n < 0 ? "-" : "") + String(Math.abs(Math.rou
 const signed = (n: number) => `+${Math.round(n)}`;
 
 export async function startFakeKiwoom(port = 0): Promise<{ url: string; state: FakeState; close: () => Promise<void> }> {
-  const state: FakeState = { deposit: 0, d2: 0, holdings: [], orders: [], rateLimitNext: 0, expireTokenOnce: false, calls: [], tokensIssued: 0 };
+  const state: FakeState = { deposit: 0, d2: 0, holdings: [], orders: [], rateLimitNext: 0, expireTokenOnce: false, calls: [], foreign: {}, tokensIssued: 0 };
   let token = "";
 
   const server = http.createServer((req, res) => {
@@ -112,6 +114,14 @@ export async function startFakeKiwoom(port = 0): Promise<{ url: string; state: F
             stk_cd: o.code, stex_tp: "1", stex_tp_txt: "KRX", sor_yn: "N", stop_pric: "",
           })),
           return_code: 0, return_msg: "조회가 완료되었습니다",
+        });
+      }
+      if (req.url === "/api/dostk/stkinfo" && apiId === "ka10059") {
+        const rows = state.foreign[body.stk_cd];
+        if (!rows) return send(200, { return_code: 2, return_msg: "조회 실패" });
+        return send(200, {
+          stk_invsr_orgn: rows.filter(([d]) => d <= body.dt).map(([dt, v]) => ({ dt, cur_prc: "+70000", ind_invsr: "0", frgnr_invsr: v, orgn: "0" })),
+          return_code: 0, return_msg: "정상적으로 처리되었습니다",
         });
       }
       if (req.url === "/api/dostk/ordr") return send(200, { ord_no: "9999999", dmst_stex_tp: "KRX", return_code: 0, return_msg: "주문 접수" });

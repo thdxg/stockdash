@@ -3,6 +3,7 @@
 // and the selection funnel are computed over). Every size below is a 가정값.
 
 import { KR_INDUSTRY_SECTOR, US_GICS_SECTOR, US_TRBC_SECTOR } from "./sector-map";
+import { isKrxCommonCode } from "../krx-code";
 import type { KrListItem, UsListItem } from "./sources";
 import type { MarketId } from "../universe";
 
@@ -10,6 +11,9 @@ export const UNIVERSE_ASSUMED = {
   /** Korea: common stocks with at least this market cap (KRW), KOSPI and KOSDAQ alike. */
   krMinMarketCap: 500_000_000_000,
 } as const;
+
+/** A refresh that returns fewer members than this is a broken source and is not saved. */
+export const UNIVERSE_MIN_MEMBERS: Record<MarketId, number> = { kr: 250, us: 400 };
 
 export type UniverseSource = "marketCap" | "sp500" | "ndx100" | "core";
 
@@ -41,9 +45,37 @@ export type UniverseMember = {
 
 export type CuratedStock = { symbol: string; name: string; sectorId: string };
 
-/** KRX common stock: 6-digit code ending in 0 (preferred shares end in 5/7/9/K…), not a SPAC. */
+/** KRX common stock: code ending in 0, letters allowed inside, (preferred shares end in 5/7/9/K…), not a SPAC. */
 export function krCommon(code: string, name: string, etf = false): boolean {
-  return !etf && /^\d{5}0$/.test(code) && !/스팩|기업인수목적/.test(name);
+  return !etf && isKrxCommonCode(code) && !/스팩|기업인수목적/.test(name);
+}
+
+/** The one Korean population rule: a common stock at or above the market-cap line. Unknown cap = not a member. */
+export function inKrPopulation(m: Pick<UniverseMember, "common" | "marketCap">, min: number = UNIVERSE_ASSUMED.krMinMarketCap): boolean {
+  return m.common && m.marketCap != null && m.marketCap >= min;
+}
+
+/**
+ * The hand-picked core stocks, for when there are no stored prices to analyse the whole
+ * universe with. An approximation of the population (shown as 근사), but never a wider one:
+ * a Korean core stock counts only if the known list has it at or above the market-cap line.
+ */
+export function coreApproximation(market: MarketId, core: CuratedStock[], known: UniverseMember[]): { members: UniverseMember[]; dropped: CuratedStock[] } {
+  const by = new Map(known.map((m) => [m.symbol, m]));
+  const members: UniverseMember[] = [];
+  const dropped: CuratedStock[] = [];
+  for (const c of core) {
+    const m = by.get(c.symbol);
+    if (m && (market !== "kr" || inKrPopulation(m))) members.push(m);
+    else if (market === "kr") dropped.push(c);
+    else members.push({ market, symbol: c.symbol, name: c.name, sources: ["core"], sectorId: c.sectorId, industry: null, sectorBasis: "curated", common: true, asOf: "" });
+  }
+  return { members, dropped };
+}
+
+/** 업종 names among the members with no entry in the mapping table (null there = deliberately no sector ETF). */
+export function unmappedIndustries(members: UniverseMember[]): string[] {
+  return Array.from(new Set(members.flatMap((m) => (m.industry && !(m.industry in KR_INDUSTRY_SECTOR) ? [m.industry] : [])))).sort();
 }
 
 /**
@@ -63,7 +95,7 @@ export function buildKrUniverse(input: {
   const curated = new Map(input.curated.map((c) => [c.symbol, c]));
   const bySym = new Map<string, UniverseMember>();
   for (const x of [...input.kospiAll, ...input.kosdaqAll]) {
-    if (!krCommon(x.code, x.name, x.etf) || x.marketCap == null || x.marketCap < min) continue;
+    if (!inKrPopulation({ common: krCommon(x.code, x.name, x.etf), marketCap: x.marketCap }, min)) continue;
     const industry = input.industryByCode.get(x.code) ?? null;
     const mapped = industry != null ? KR_INDUSTRY_SECTOR[industry] ?? null : null;
     const core = curated.get(x.symbol);

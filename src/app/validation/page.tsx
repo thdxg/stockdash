@@ -17,6 +17,8 @@ import { MARKETS, benchmarkFor } from "@/lib/markets";
 import { getSettings } from "@/lib/portfolio-store";
 import { HORIZONS, TRANSITION_ORDER, groupStats, observe, transitionKeys, versionSpans, type DailySeries, type GroupStats, type Horizon, type VersionSpan } from "@/lib/validation";
 import { getDailySeries, getDailySeriesMany } from "@/lib/validation-data";
+import { listStrongRows } from "@/lib/strong/store";
+import { strongVsPopulation, type StrongGroup } from "@/lib/strong/validation";
 import { listBudgetRows } from "@/lib/risk-budget/log";
 import { budgetGroups, observeBudgets, type BudgetGroup } from "@/lib/risk-budget/validation";
 import { BUDGET_ASSUMED, RISK_BUDGET_ASSUMPTIONS_VERSION } from "@/lib/risk-budget/rules";
@@ -54,6 +56,7 @@ async function Validation() {
   const marketId = await getMarketId();
   const cfg = MARKETS[marketId];
   const [rows, settings] = await Promise.all([listDecisionRows(marketId), getSettings()]);
+  const strongRows = marketId === "kr" ? await listStrongRows() : [];
   const minN = settings.minSampleSize;
 
   if (rows.length === 0) {
@@ -179,14 +182,71 @@ async function Validation() {
           </TabsContent>
         ))}
       </Tabs>
+
+      {marketId === "kr" && <StrongValidation groups={strongVsPopulation(strongRows, obs)} />}
     </div>
+  );
+}
+
+/** 강한종목발굴 (a separate strategy) against the average of its own population. */
+function StrongValidation({ groups }: { groups: StrongGroup[] }) {
+  return (
+    <Section
+      title="강한종목 목록 vs 모집단"
+      description="강한종목발굴은 위 판정과 별개 전략입니다. 초과수익 = 목록 종목 수익률 − 같은 기록일 모집단(시총 5천억 원 이상 보통주) 평균 수익률. 기록일 종가 → h거래일 후 종가."
+    >
+      {groups.length === 0 ? (
+        <p className="text-xs text-muted-foreground">강한종목 기록이 아직 없습니다. 판정 기록과 같은 장 마감 후 작업에서 매일 저장됩니다 (strong_snapshots).</p>
+      ) : (
+        <div className="overflow-x-auto rounded-md border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>구분</TableHead>
+                {HORIZONS.map((h) => (
+                  <TableHead key={h} className="text-right">
+                    {h}거래일 초과수익 평균 / 중앙값
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {groups.map((g) => (
+                <TableRow key={`${g.version}|${g.label}`}>
+                  <TableCell className="whitespace-nowrap">
+                    <div className="font-medium">{g.label}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {g.version} · 기록 <span className="num">{g.records}</span> · 거래일 <span className="num">{g.days}</span>
+                    </div>
+                  </TableCell>
+                  {HORIZONS.map((h) => {
+                    const s = g.byHorizon[h];
+                    return (
+                      <TableCell key={h} className="num text-right">
+                        <span className={tone(s.meanExcess)}>{pctCell(s.meanExcess, "%p")}</span> / <span className={tone(s.medianExcess)}>{pctCell(s.medianExcess, "%p")}</span>
+                        <div className="text-[11px] text-muted-foreground">
+                          목록 {pctCell(s.meanRet, "%")} · 모집단 {pctCell(s.popRet, "%")}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">
+                          N {s.n} (모집단 {s.popN.toLocaleString("ko-KR")}) · 미도래 {s.pending} · 결측 {s.missing}
+                        </div>
+                      </TableCell>
+                    );
+                  })}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </Section>
   );
 }
 
 const UNIVERSE_KO: Record<string, string> = {
   db: "확장 유니버스 (한국: v7부터 시총 5천억 원 이상, 이전은 지수 구성종목 + 거래대금 상위 / 미국: 지수 구성종목)",
   baseline: "확장 유니버스 (커밋된 기준 목록)",
-  curated: "기본 추적 종목만",
+  curated: "기본 추적 종목 (근사)",
   "기록 없음": "기본 추적 종목 (v5 이전, 유니버스 미기록)",
 };
 

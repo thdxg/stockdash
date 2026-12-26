@@ -20,7 +20,7 @@ import { budgetWarnings } from "../risk-budget/rules";
 import type { BrokerMode, MarketCosts, Plan, Position, Settings } from "../portfolio-types";
 import { ACCOUNT_LABEL } from "../portfolio-types";
 
-export const BROKER_ASSUMPTIONS_VERSION = "연동 가정값 v1";
+export const BROKER_ASSUMPTIONS_VERSION = "연동 가정값 v2";
 
 export const BROKER_ASSUMED = {
   /** Intraday sync interval during the KRX regular session, minutes (worker default; SYNC_INTERVAL_MIN overrides). */
@@ -36,6 +36,15 @@ export const BROKER_ASSUMED = {
   closeGraceMin: 30,
   /** Worker heartbeat older than this = worker not running. */
   heartbeatStaleMin: 5,
+  /** 강한종목 외국인 5일 순매수 (v2): earliest KST time on the trade date, after the investor totals settle. */
+  flowsAt: 18 * 60 + 20,
+  /** At most this many stocks per run, one call each. */
+  flowsMaxSymbols: 80,
+  /** Stop the run after this many failures in a row (nothing more to gain from hammering). */
+  flowsMaxFailures: 3,
+  /** A run that could not finish is tried again after this long, at most flowsMaxRuns times per trade date. */
+  flowsRetryMin: 30,
+  flowsMaxRuns: 3,
   /** Stop-limit order: limit price this many ticks below the trigger (gap/slippage room). */
   stopLimitTicks: 5,
 } as const;
@@ -103,6 +112,17 @@ export function dueSync(
     if (!last.lastRunAt || now.getTime() - last.lastRunAt.getTime() >= intervalMin * 60_000) return "intraday";
   }
   return null;
+}
+
+/** Is the once-a-day foreign-flow lookup due for the latest recorded 강한종목 list? */
+export function flowsDue(
+  now: Date,
+  s: { tradeDate: string | null; pending: number; runs: number; lastRunAt: Date | null },
+  a = BROKER_ASSUMED,
+): boolean {
+  if (!s.tradeDate || s.pending === 0 || s.runs >= a.flowsMaxRuns) return false;
+  if (now < kstInstant(s.tradeDate, a.flowsAt)) return false;
+  return !s.lastRunAt || now.getTime() - s.lastRunAt.getTime() >= a.flowsRetryMin * 60_000;
 }
 
 // ---------------------------------------------------------------------------

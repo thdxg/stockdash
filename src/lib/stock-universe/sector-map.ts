@@ -50,6 +50,38 @@ export const KR_INDUSTRY_SECTOR: Record<string, string | null> = {
   건설: "construction",
   건축자재: "construction",
   건축제품: "construction",
+
+  // No sector ETF of ours follows these (checked 2026-12-26 against the holdings of 16 theme/sector
+  // ETFs: at most a quarter to a half of an industry's members, usually one stock, is in any of them).
+  // They stay null on purpose: market RS as usual, and the funnel ranks them inside their own 업종.
+  식품: null,
+  음료: null,
+  담배: null,
+  전자장비와기기: null,
+  전자제품: null,
+  핸드셋: null,
+  통신장비: null,
+  디스플레이패널: null,
+  디스플레이장비및부품: null,
+  복합기업: null,
+  무역회사와판매업체: null,
+  "섬유,의류,신발,호화품": null,
+  백화점과일반상점: null,
+  인터넷과카탈로그소매: null,
+  가정용기기와용품: null,
+  가구: null,
+  "호텔,레스토랑,레저": null,
+  부동산: null,
+  항공사: null,
+  해운사: null,
+  항공화물운송과물류: null,
+  도로와철도운송: null,
+  운송인프라: null,
+  전기유틸리티: null,
+  가스유틸리티: null,
+  복합유틸리티: null,
+  상업서비스와공급품: null,
+  포장재: null,
 };
 
 export const US_GICS_SECTOR: Record<string, string> = {

@@ -7,6 +7,7 @@
 // Every threshold is a 가정값 tagged PORTFOLIO_ASSUMPTIONS_VERSION; changing a
 // number means a new version. Pure module (checked by scripts/check-exposure.ts).
 
+import { isKrxBareCode } from "../krx-code";
 import { ACCOUNT_IDS, type AccountId, type Currency } from "../portfolio-types";
 import type { ConcentrationKind, ExposureException, PortfolioSettings } from "./settings";
 
@@ -199,8 +200,8 @@ export type LookThrough = {
 export function stockKey(symbol: string | null, name: string): string {
   if (symbol) {
     const s = symbol.toUpperCase();
-    const kr = s.match(/^(\d{6})(\.(KS|KQ))?$/);
-    if (kr) return kr[1];
+    const code = s.replace(/\.(KS|KQ)$/, "");
+    if (isKrxBareCode(code)) return code;
     return s.replace(/\s+/g, "");
   }
   return `name:${name.trim().toUpperCase()}`;

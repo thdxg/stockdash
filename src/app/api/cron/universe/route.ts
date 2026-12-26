@@ -2,9 +2,9 @@ import { dbStatus } from "@/lib/db/client";
 import { cronAuthorized } from "@/lib/cron-auth";
 import { withCronLog } from "@/lib/cron-log";
 import { isMarketId } from "@/lib/markets";
-import { buildUniverse, saveUniverse, universeCounts } from "@/lib/stock-universe";
+import { UNIVERSE_MIN_MEMBERS, buildUniverse, saveUniverse, universeCounts } from "@/lib/stock-universe";
 
-// Weekly universe refresh (index members, 거래대금 상위, sector mapping) into
+// Weekly universe refresh (Korea: 시총 5천억 원 이상 보통주, US: index members; sector mapping) into
 // universe_members. The committed data/universe/*.json stays as the fallback;
 // refresh it with scripts/refresh-universe.ts. A changed universe changes
 // breadth and RS percentiles: the decision log records the universe tag.
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
       const asOf = new Date().toLocaleDateString("en-CA", { timeZone: market === "kr" ? "Asia/Seoul" : "America/New_York" });
       const r = await buildUniverse(market, asOf);
       // Guard: a broken source must not shrink the universe.
-      if (r.members.length < (market === "kr" ? 250 : 400)) {
+      if (r.members.length < UNIVERSE_MIN_MEMBERS[market]) {
         return Response.json({ error: `구성종목이 ${r.members.length}개뿐이라 저장하지 않음`, notes: r.notes }, { status: 502 });
       }
       await saveUniverse(market, r, asOf);

@@ -6,7 +6,7 @@ import { brokerAlerts } from "../src/lib/alerts/broker-alerts";
 import {
   inSession,
   codeOf,
-  dueSync,
+  dueSync, flowsDue,
   expectedSyncBy,
   fillDeltas,
   knum,
@@ -68,6 +68,12 @@ const stale = syncHealth({ lastOkAt: at(mon, "09:20"), lastRunAt: at(mon, "09:50
 eq(stale.status, "stale", "no success for 40 min in session: stale");
 eq(syncHealth({ lastOkAt: at(mon, "09:50"), lastRunAt: at(mon, "09:50"), lastRunOk: true, heartbeatAt: at(mon, "09:40") }, at(mon, "10:00")).status, "stale", "heartbeat 20 min old: stale (worker down)");
 eq(syncHealth({ lastOkAt: null, lastRunAt: null, lastRunOk: null, heartbeatAt: null }, at(mon, "10:00")).status, "never", "never ran");
+
+// foreign flows for the 강한종목 candidates: once after 18:20 on the trade date, bounded retries
+const fd = (hm: string, p = {}) => flowsDue(at(mon, hm), { tradeDate: mon, pending: 5, runs: 0, lastRunAt: null, ...p });
+eq([fd("18:19"), fd("18:20"), fd("18:20", { pending: 0 }), fd("18:20", { tradeDate: null })], [false, true, false, false], "flows: after 18:20 with candidates left");
+eq([fd("18:40", { runs: 1, lastRunAt: at(mon, "18:20") }), fd("18:50", { runs: 1, lastRunAt: at(mon, "18:20") }), fd("23:00", { runs: 3, lastRunAt: at(mon, "19:20") })], [false, true, false], "flows: retry after 30 min, at most 3 runs");
+eq(flowsDue(at("2026-12-22", "08:00"), { tradeDate: mon, pending: 5, runs: 0, lastRunAt: null }), true, "flows: caught up the next morning");
 
 // fill deltas
 const costs = DEFAULT_SETTINGS.costs.kr;

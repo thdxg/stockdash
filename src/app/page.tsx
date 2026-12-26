@@ -12,6 +12,7 @@ import { StrongCompact } from "@/components/dashboard/strong-section";
 import { MacroCard } from "@/components/dashboard/macro-card";
 import { PremarketCard } from "@/components/dashboard/premarket-card";
 import { getMacroSafe } from "@/lib/macro";
+import { strongForDisplay } from "@/lib/strong/view";
 import { getPremarket } from "@/lib/premarket";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AsOf, DataError, PageSkeleton, Section } from "@/components/dashboard/states";
@@ -31,7 +32,7 @@ async function Home() {
   // Already sorted: 매수 검토 first, then by the (가정값) score.
   const picks = snap.stocks.filter((s) => s.decision.decision === "review").slice(0, 4);
   // Up to four from each size tier; the rest is on /strong.
-  const strong = (snap.strong?.picks ?? []).filter((p) => p.rank <= 4);
+  const strong = ((await strongForDisplay(snap))?.picks ?? []).filter((p) => p.rank <= 4);
   const blockedByMarket = snap.stocks.filter((s) => s.decision.marketOverride).length;
 
   return (
@@ -44,7 +45,7 @@ async function Home() {
       )}
       <MarketOverview tiles={snap.market} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <RegimeCard regime={snap.regime} sectors={snap.sectors} stocks={snap.stocks} />
+        <RegimeCard regime={snap.regime} sectors={snap.sectors} stocks={snap.stocks} approx={snap.universe.origin === "curated"} />
         <InsightsPanel
           insights={insights}
           sectorNames={Object.fromEntries(snap.sectors.map((s) => [s.id, s.name]))}

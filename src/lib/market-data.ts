@@ -8,6 +8,7 @@
 //   chart endpoint (free, no key, unofficial).
 // Both return the same `History` shape; nothing else depends on the provider.
 
+import { isKrxSymbol } from "./krx-code";
 import { isMarketOpen, localParts as calLocalParts, type CalMarket } from "./calendar";
 
 export type Bar = {
@@ -108,7 +109,7 @@ const NAVER_INDEX: Record<string, { code: string; name: string }> = {
 
 /** Symbols served from Naver: KRX stock/ETF codes and the Korean indexes above. */
 export function isNaverSymbol(symbol: string) {
-  return /^\d{6}\.(KS|KQ)$/i.test(symbol) || symbol.toUpperCase() in NAVER_INDEX;
+  return isKrxSymbol(symbol) || symbol.toUpperCase() in NAVER_INDEX;
 }
 
 type NaverDay = {

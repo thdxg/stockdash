@@ -1,5 +1,6 @@
 import { US, type MarketConfig, type MarketId, type Sector } from "./universe";
 import { KR } from "./universe-kr";
+import { isKrxSymbol } from "./krx-code";
 
 export const MARKETS: Record<MarketId, MarketConfig> = { us: US, kr: KR };
 export const MARKET_IDS: MarketId[] = ["us", "kr"];
@@ -24,7 +25,7 @@ export function priceDigits(currency: string) {
 
 /** KRX stocks are known by name (삼성전자), US stocks by ticker (AAPL). */
 export function isKrxCode(symbol: string) {
-  return /^\d{6}\.(KS|KQ)$/i.test(symbol);
+  return isKrxSymbol(symbol);
 }
 
 export function primaryLabel(s: { symbol: string; name: string }) {

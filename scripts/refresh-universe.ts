@@ -5,7 +5,7 @@
 //   NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts [kr|us] [--no-db]
 import { writeFileSync } from "node:fs";
 import path from "node:path";
-import { buildUniverse, saveUniverse, universeCounts } from "../src/lib/stock-universe";
+import { UNIVERSE_MIN_MEMBERS, buildUniverse, saveUniverse, universeCounts } from "../src/lib/stock-universe";
 import type { MarketId } from "../src/lib/universe";
 
 async function main() {
@@ -19,6 +19,7 @@ async function main() {
     const counts = universeCounts(r.members);
     console.log(`[${m}] ${counts.total} members (${counts.common} common) in ${r.ms} ms`, counts.bySource, counts.byBasis);
     for (const n of r.notes) console.log(`  - ${n}`);
+    if (r.members.length < UNIVERSE_MIN_MEMBERS[m]) throw new Error(`[${m}] only ${r.members.length} members: not saved`);
     writeFileSync(path.join(process.cwd(), "data", "universe", `${m}.json`), JSON.stringify(r.members, null, 0) + "\n");
     if (!args.includes("--no-db")) await saveUniverse(m, r, asOf);
   }

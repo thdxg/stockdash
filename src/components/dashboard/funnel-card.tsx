@@ -46,7 +46,7 @@ export function FunnelCard({
           시장 → 업종 → 종목 순서(제12장)로 유니버스 <span className="num">{first?.before ?? 0}</span>종목을 걸러{" "}
           <span className="num font-medium text-foreground">{last?.after ?? 0}</span>종목이 남았습니다. 모든 컷오프는 저자의 예시를 옮긴 가정값이며 검증된
           값이 아닙니다. 통과는 매수 신호가 아니라 &lsquo;차트를 자세히 볼 후보&rsquo;입니다.
-          {personalCount > 0 && ` 유니버스 밖 관심·보유 ${personalCount}종목은 유니버스 기준으로 순위만 매겨 함께 거릅니다 (로그인 시에만 표시).`}
+          {personalCount > 0 && ` 유니버스 밖 관심·보유 ${personalCount}종목은 유니버스 기준으로 순위만 매겨 함께 거르며, 종목 수에는 넣지 않습니다 (로그인 시에만 표시).`}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

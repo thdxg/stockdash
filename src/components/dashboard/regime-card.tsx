@@ -41,10 +41,13 @@ export function RegimeCard({
   regime,
   sectors,
   stocks,
+  approx = false,
 }: {
   regime: Regime;
   sectors: SectorAnalysis[];
   stocks: StockAnalysis[];
+  /** The population is the core stocks only (no stored prices). */
+  approx?: boolean;
 }) {
   const leaders = sectors.filter((s) => s.stance === "Overweight").map((s) => s.name);
   const laggards = sectors.filter((s) => s.stance === "Underweight").map((s) => s.name);
@@ -88,7 +91,7 @@ export function RegimeCard({
 
         <div className="space-y-2">
           <div className="text-xs font-medium text-muted-foreground">
-            시장 폭 — 추적 유니버스 {br.universe}종목 기준 (지수 전체 아님, 종가 ≥ 이동평균)
+            시장 폭 — 추적 유니버스 {br.universe}종목 기준 ({approx ? "기본 종목으로 근사, " : ""}지수 전체 아님, 종가 ≥ 이동평균)
           </div>
           <div className="grid grid-cols-3 gap-2">
             <BreadthCell name="B20 (20일선 위)" b={br.b20} />

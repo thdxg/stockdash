@@ -5,8 +5,6 @@
 // quantities are double precision (plain JS numbers in both drivers), trading
 // dates are 'YYYY-MM-DD' text (no time-zone shifts), structured fields are jsonb.
 
-export const SCHEMA_VERSION = 14;
-
 export const MIGRATIONS: { version: number; statements: string[] }[] = [
   {
     version: 1,
@@ -500,4 +498,43 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
       `ALTER TABLE universe_members ADD COLUMN IF NOT EXISTS market_cap double precision`,
     ],
   },
+  {
+    version: 16,
+    statements: [
+      // 강한종목발굴 (outside the book): the day's list on confirmed closes, one row per stock that met
+      // the five required conditions. `listed` = on the page (within the per-tier cap); the rest are kept
+      // because a foreign-flow value that arrives after the close can change the order.
+      `CREATE TABLE IF NOT EXISTS strong_snapshots (
+         trade_date text NOT NULL,
+         symbol text NOT NULL,
+         name text NOT NULL DEFAULT '',
+         tier text NOT NULL,
+         rank integer NOT NULL,
+         listed boolean NOT NULL,
+         early boolean NOT NULL,
+         n integer NOT NULL,
+         signals jsonb NOT NULL,
+         day_excess double precision NOT NULL,
+         close double precision NOT NULL,
+         assumptions_version text NOT NULL,
+         universe text NOT NULL,
+         created_at timestamptz NOT NULL DEFAULT now(),
+         PRIMARY KEY (trade_date, symbol)
+       )`,
+      // Foreign net buying over the 5 sessions ending on trade_date, written once per candidate by the
+      // Kiwoom worker after the close. NULL = looked up without a usable answer (미확인), see note.
+      `CREATE TABLE IF NOT EXISTS stock_foreign_flows (
+         trade_date text NOT NULL,
+         symbol text NOT NULL,
+         net_5d double precision,
+         source text NOT NULL,
+         note text,
+         fetched_at timestamptz NOT NULL DEFAULT now(),
+         PRIMARY KEY (trade_date, symbol)
+       )`,
+    ],
+  },
 ];
+
+/** The newest migration. Derived, so adding a migration can never leave it behind. */
+export const SCHEMA_VERSION = Math.max(...MIGRATIONS.map((m) => m.version));

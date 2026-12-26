@@ -13,6 +13,7 @@
 // Personal data lives next to it (manual entries), so this is only read on
 // private pages, never in a shared cache.
 
+import { isKrxBareCode } from "../krx-code";
 import { getDb, type Queryable } from "../db/client";
 import { limiterFor, sleep } from "../prices/throttle";
 import { NAVER_SECTOR, type LookThrough, type PSector, stockKey } from "./rules";
@@ -56,7 +57,7 @@ export function parseNaverEtf(d: NaverEtf, symbol: string, resolve: (code: strin
     if (s.weight > 0) sectors[k] = (sectors[k] ?? 0) + s.weight;
   }
   const constituents = (d.etfTop10MajorConstituentAssets ?? []).map((c) => {
-    const sym = /^\d{6}$/.test(c.itemCode) ? resolve(c.itemCode) : null;
+    const sym = isKrxBareCode(c.itemCode) ? resolve(c.itemCode) : null;
     return { key: stockKey(sym, c.itemName), symbol: sym, name: c.itemName, weightPct: pctOf(c.etfWeight) };
   });
   const notes: string[] = [];

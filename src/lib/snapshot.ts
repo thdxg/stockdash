@@ -39,7 +39,7 @@ import {
 } from "./analysis";
 import { FUNNEL_ASSUMED, funnelRow, preEventSurvivors, type FunnelRow } from "./funnel";
 import { loadStoredHistories, storedFinalHistory } from "./prices";
-import { loadUniverse, resolveSectors, universeCounts, type UniverseMember } from "./stock-universe";
+import { curatedUniverse, loadUniverse, resolveSectors, universeCounts, type UniverseMember } from "./stock-universe";
 import { confirmedBars, fetchHistory, fetchMany, type History } from "./market-data";
 import { smaSeries, volatility } from "./indicators";
 import { MARKETS, benchmarkFor, marketForSymbol, sectorOf } from "./markets";
@@ -226,7 +226,7 @@ function unpackSnapshot(packed: string): Snapshot {
 
 /** What the snapshot was computed over (ch12 선정 흐름의 모집단). */
 export type UniverseSummary = {
-  /** "db": refreshed index lists + stored bars; "baseline": committed lists; "curated": hand-picked stocks only (live). */
+  /** "db": refreshed index lists + stored bars; "baseline": committed lists; "curated": hand-picked stocks only (live), an approximation. */
   origin: "db" | "baseline" | "curated";
   /** Short tag stored with each recorded decision, e.g. "db:2026-12-21:361". */
   tag: string;
@@ -271,7 +271,8 @@ function strongPicks(members: UniverseMember[], results: Map<string, History>, s
         name: m.name || m.symbol,
         marketCap: m.marketCap ?? null,
         themes: themesOf(m.symbol, m.industry),
-        // No per-stock foreign flow source is connected yet: 미확인, not "no".
+        // Foreign flow arrives after the close from the Kiwoom worker and is applied on read
+        // (strong/view.ts) and in the record (strong/store.ts); here it is 미확인, not "no".
         facts: h ? strongFacts(confirmedBars(h), m.symbol.endsWith(".KQ") ? bars.KQ : bars.KS, null) : null,
       };
     }),
@@ -284,7 +285,7 @@ function strongPicks(members: UniverseMember[], results: Map<string, History>, s
  *
  * Population (ch12): the stored universe (Korea: common stocks at or above the
  * market-cap line; US: index members + core stocks) read from price_bars; without a database, the curated sector stocks
- * fetched live. Benchmarks, sector ETFs and tickers are always fetched live.
+ * fetched live as an approximation (근사), without those below the line. Benchmarks, sector ETFs and tickers are always fetched live.
  */
 export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
   const cfg = MARKETS[marketId];
@@ -297,8 +298,6 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
       ...cfg.sectors.map((s) => s.etf),
     ]),
   );
-  const coreSymbols = Array.from(new Set(cfg.sectors.flatMap((s) => s.stocks)));
-
   // Universe + stored bars (falls back to the curated list fetched live).
   let uni = await loadUniverse(marketId);
   const live = fetchMany(liveSymbols);
@@ -306,11 +305,14 @@ export async function computeSnapshot(marketId: MarketId): Promise<Snapshot> {
   if (stored && stored.histories.size < Math.min(50, uni.members.length / 2)) stored = null; // store not backfilled yet
   const notes = [...uni.notes];
   if (!stored && uni.origin !== "curated") {
-    notes.push("가격 저장소가 비어 있거나 DB가 없어 기본 추적 종목만 실시간 조회로 분석");
-    uni = { ...uni, origin: "curated", members: uni.members.filter((m) => coreSymbols.includes(m.symbol)) };
-    const known = new Set(uni.members.map((m) => m.symbol));
-    for (const s of coreSymbols) if (!known.has(s)) uni.members.push({ market: marketId, symbol: s, name: cfg.names?.[s] ?? s, sources: ["core"], sectorId: sectorOf(cfg, s)?.id ?? null, industry: null, sectorBasis: "curated", common: true, asOf: "" });
+    notes.push("가격 저장소가 비어 있거나 DB가 없어 기본 추적 종목만 실시간 조회로 분석 (전체 모집단의 근사)");
+    const cur = curatedUniverse(marketId, uni.members);
+    notes.push(...cur.notes);
+    uni = { ...uni, origin: "curated", members: cur.members };
   }
+  // Core stocks that are in the population: one that fell below the line is neither fetched nor counted.
+  const isMember = new Set(uni.members.map((m) => m.symbol));
+  const coreSymbols = Array.from(new Set(cfg.sectors.flatMap((s) => s.stocks))).filter((s) => isMember.has(s));
   const results = new Map<string, History>();
   const errors: string[] = [];
   if (stored) {
