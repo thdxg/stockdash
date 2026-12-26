@@ -77,6 +77,7 @@ Chart layer (ch12 선정 흐름, ch14 기본 필터). A wider universe changes b
 - **Splits / 무상증자 / revised history**: the overlap window's stored closes are compared with the fresh ones; a difference over 2 % (`revisionTolerance`, 가정값) means the provider re-adjusted history, so the symbol's bars are replaced with a fresh 2-year fetch and the reason is logged (`price_symbols.last_rebackfill_reason`).
 - Analysis reads the stored bars (`loadStoredHistories`). While the session is open a **장중 잠정** bar is appended from two bulk list requests per index (Naver), never stored and never used for signals (KR lists carry price only: a flat display bar). Core stocks missing from the store are fetched live (at most 60); without a database the app falls back to the core stocks fetched live, labeled 기본 추적 종목만. Benchmarks, sector ETFs and tickers are always fetched live.
 - Crons (`vercel.json`): `/api/cron/prices?market=kr&batch=1..4` at 06:40–07:10 UTC (15:40–16:10 KST) before the KR decision record at 07:30 UTC; `market=us` at 21:10–21:40 UTC before 22:00 UTC. On Vercel's Hobby plan cron times are only accurate to the hour, so batches can arrive late; the decision record then uses whatever is stored, and stale symbols are left out of breadth and RS (see the snapshot notes).
+- Run now: `/settings` → 데이터 작업 지금 실행 starts the stock-list refresh or a price batch per market without `CRON_SECRET` (login required; same code as the crons in `src/lib/market-jobs.ts`, logged in `cron_runs`; `job_locks`, schema v17, stops the same job from being started twice by hand). The decision record has no button on purpose.
 - Backfill or catch up by hand: `NODE_USE_ENV_PROXY=1 npx tsx scripts/backfill-prices.ts [kr|us|all]` (re-runnable, loops batches until nothing is left).
 
 Measured on 2026-12-21 (sandbox, Naver/Yahoo over a proxy, local PGlite):
@@ -373,7 +374,7 @@ Login-protected (운용 menu). Shows the open alerts as of the last detection (m
 
 **First deploy**
 
-1. Add the variables above and redeploy. Tables are created on first use (schema v16).
+1. Add the variables above and redeploy. Tables are created on first use (schema v17).
 2. Backfill once against the production database: `DATABASE_URL=… NODE_USE_ENV_PROXY=1 npx tsx scripts/refresh-universe.ts` then `… npx tsx scripts/backfill-prices.ts all` (or let the price crons backfill over a few days). With `DART_API_KEY` set, also call `/api/cron/dart-corp` once (or run `scripts/refresh-dart-corp.ts`) so Korean disclosures do not wait for Saturday.
 3. Open `/alerts` → 지금 점검: the 환경변수 and 크론 rows should be clear.
 4. Log in and fill `/settings` (accounts, balances, risk rules; optionally save funnel cutoffs from `/screener`).

@@ -534,6 +534,17 @@ export const MIGRATIONS: { version: number; statements: string[] }[] = [
        )`,
     ],
   },
+  {
+    version: 17,
+    statements: [
+      // One row while a job started by hand on /settings is running, so it cannot run twice at once.
+      `CREATE TABLE IF NOT EXISTS job_locks (
+         key text PRIMARY KEY,
+         token text NOT NULL,
+         locked_at timestamptz NOT NULL
+       )`,
+    ],
+  },
 ];
 
 /** The newest migration. Derived, so adding a migration can never leave it behind. */

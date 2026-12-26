@@ -7,10 +7,15 @@ import { dbStatus } from "@/lib/db/client";
 import { authMode } from "@/lib/auth";
 import { SettingsForm } from "./settings-form";
 import { BackupForm } from "./backup-form";
+import { JobButtons } from "./job-buttons";
+import { latestCronRuns } from "@/lib/cron-log";
 import Link from "next/link";
 import { FUNNEL_LABEL, defaultFunnelParams, fmtValue } from "@/lib/funnel";
 
 export const metadata = { title: "설정 · StockDash" };
+
+// Also the limit of the "지금 실행" server action (a price run works for up to 45 s).
+export const maxDuration = 60;
 
 export default function SettingsPage() {
   return (
@@ -28,7 +33,7 @@ export default function SettingsPage() {
 }
 
 async function SettingsContent() {
-  const [settings, saved] = await Promise.all([getSettings(), hasSettings()]);
+  const [settings, saved, runs] = await Promise.all([getSettings(), hasSettings(), latestCronRuns().catch(() => [])]);
   const db = dbStatus();
   const auth = authMode();
   return (
@@ -65,6 +70,18 @@ async function SettingsContent() {
               </div>
             );
           })}
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>데이터 작업 지금 실행</CardTitle>
+          <CardDescription>
+            예약 작업을 기다리지 않고 바로 실행합니다. 최대 1분쯤 걸리니 끝날 때까지 이 화면을 열어 두세요. 끝난 뒤 화면 위의 &lsquo;새로고침&rsquo;을
+            누르면 분석에 반영됩니다.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <JobButtons runs={runs.filter((r) => r.job === "universe" || r.job === "prices")} />
         </CardContent>
       </Card>
       <Card>
