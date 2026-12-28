@@ -7,6 +7,8 @@ import { dbStatus } from "@/lib/db/client";
 import { authMode } from "@/lib/auth";
 import { SettingsForm } from "./settings-form";
 import { BackupForm } from "./backup-form";
+import { RecordsForm } from "./records-form";
+import { RECORD_TABLES } from "@/lib/records-backup";
 import { JobButtons } from "./job-buttons";
 import { latestCronRuns } from "@/lib/cron-log";
 import Link from "next/link";
@@ -91,6 +93,15 @@ async function SettingsContent() {
         </CardHeader>
         <CardContent>
           <BackupForm />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>기록 백업 (판정·강한종목·게이트)</CardTitle>
+          <CardDescription>매일 자동으로 쌓인 기록입니다. 위의 개인 데이터 백업에는 들어 있지 않으므로 다른 사이트로 옮길 때는 두 파일이 모두 필요합니다.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <RecordsForm labels={Object.fromEntries(Object.entries(RECORD_TABLES).map(([t, v]) => [t, v.label]))} />
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">
