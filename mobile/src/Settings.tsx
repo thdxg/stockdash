@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput } from "react-native";
+import { Alert, AppState, BackHandler, Pressable, ScrollView, StyleSheet, Text, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { applyAlerts, checkAlerts } from "./alerts";
 import { normalizeSiteUrl } from "./logic";
 import { getStatus, getToken, setSeen, setSite, setStatus, setToken } from "./store";
 import { palette } from "./theme";
+import { allowUpdates, canUpdate, currentVersion, updateError, updateNow } from "./update";
 
 type Props = { site: string | null; onSaved: (site: string) => void; onClose?: () => void };
 
@@ -16,10 +17,15 @@ export function Settings({ site, onSaved, onClose }: Props) {
   const [status, setStatusText] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [updates, setUpdates] = useState(canUpdate);
+  const failed = updateError();
 
   useEffect(() => {
     getToken().then((t) => setHasToken(!!t), () => {});
     getStatus().then(setStatusText, () => {});
+    // The permission is granted on an Android settings screen; look again on return.
+    const sub = AppState.addEventListener("change", () => setUpdates(canUpdate()));
+    return () => sub.remove();
   }, []);
 
   useEffect(() => {
@@ -92,10 +98,27 @@ export function Settings({ site, onSaved, onClose }: Props) {
           </Pressable>
         )}
 
+        <Text style={[styles.label, { color: c.text }]}>자동 업데이트</Text>
+        {updates ? (
+          <Text style={help}>켜짐 · 현재 {currentVersion}. 앱을 쓰지 않을 때 새 버전을 자동으로 설치합니다.{failed ? ` (마지막 시도 실패: ${failed})` : ""}</Text>
+        ) : (
+          <>
+            <Text style={help}>처음 한 번만 허용하면 됩니다. 다음 화면에서 StockDash의 앱 설치 권한을 켜고 돌아오세요.</Text>
+            <Pressable accessibilityRole="button" onPress={allowUpdates} style={[styles.button, styles.allow, { borderColor: c.line }]}>
+              <Text style={{ color: c.text, fontWeight: "600" }}>자동 업데이트 허용</Text>
+            </Pressable>
+          </>
+        )}
+
         {!!error && <Text accessibilityRole="alert" style={{ color: c.error }}>{error}</Text>}
         <Pressable accessibilityRole="button" disabled={busy} onPress={save} style={[styles.button, { backgroundColor: c.text, opacity: busy ? 0.5 : 1 }]}>
           <Text style={[styles.buttonText, { color: c.bg }]}>저장</Text>
         </Pressable>
+        {updates && (
+          <Pressable accessibilityRole="button" onPress={updateNow} style={styles.button}>
+            <Text style={{ color: c.text }}>지금 업데이트 확인</Text>
+          </Pressable>
+        )}
         {onClose && (
           <Pressable accessibilityRole="button" onPress={onClose} style={styles.button}>
             <Text style={{ color: c.text }}>닫기</Text>
@@ -114,5 +137,6 @@ const styles = StyleSheet.create({
   help: { fontSize: 13, lineHeight: 19, marginTop: 6, marginBottom: 20 },
   link: { paddingVertical: 12, marginTop: -12, marginBottom: 8 },
   button: { marginTop: 12, paddingVertical: 14, borderRadius: 10, alignItems: "center" },
+  allow: { marginTop: -8, marginBottom: 12, borderWidth: 1 },
   buttonText: { fontSize: 16, fontWeight: "700" },
 });

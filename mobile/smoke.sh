@@ -35,4 +35,25 @@ adb exec-out screencap -p > smoke/2-site.png
 adb shell am force-stop $PKG
 adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null
 wait_for "Example Domain"
+
+# Automatic update: an old build replaces itself with the latest release once it leaves the screen.
+LATEST=$(curl -fsSL https://github.com/youngseonglee-create/stockdash/releases/latest/download/version.json | jq -r .version || true)
+if [ -z "$LATEST" ]; then
+  echo "skipped: update test (nothing released yet)"
+else
+  adb uninstall $PKG
+  adb install old.apk
+  adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow
+  adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null
+  wait_for "켜짐 · 현재 0.0.1"
+  adb exec-out screencap -p > smoke/3-old.png
+  sleep 40 # quiet download; nothing is tapped or confirmed
+  adb shell input keyevent KEYCODE_HOME
+  for _ in $(seq 30); do
+    adb shell dumpsys package $PKG | grep -q "versionName=$LATEST" && break
+    sleep 2
+  done
+  adb shell dumpsys package $PKG | grep "versionName=$LATEST" || { adb logcat -d -t 400 | grep -iE "packageinstaller|updater|ReactNativeJS" | tail -40; adb exec-out screencap -p > smoke/failed.png; exit 1; }
+  echo "ok: updated 0.0.1 → $LATEST"
+fi
 echo "smoke: all checks passed"

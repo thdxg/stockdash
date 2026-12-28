@@ -7,6 +7,7 @@ import { checkAlerts } from "./alerts";
 import { Settings } from "./Settings";
 import { Site } from "./Site";
 import { getSite } from "./store";
+import { startAutoUpdate } from "./update";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -24,6 +25,7 @@ export default function App() {
         SplashScreen.hideAsync();
       });
     checkAlerts();
+    return startAutoUpdate();
   }, []);
 
   // A tapped notification opens the alerts page, also when it started the app.

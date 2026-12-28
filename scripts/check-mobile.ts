@@ -1,7 +1,8 @@
 // Checks for the mobile app's pure rules (mobile/src/logic.ts): site address, link routing,
 // which alerts are new on this phone. Run: npx tsx scripts/check-mobile.ts
 import assert from "node:assert/strict";
-import { diffAlerts, linkTarget, normalizeSiteUrl, toNotifications } from "../mobile/src/logic";
+import app from "../mobile/app.json";
+import { diffAlerts, isNewer, linkTarget, normalizeSiteUrl, toNotifications } from "../mobile/src/logic";
 
 // Site address: HTTPS only.
 assert.equal(normalizeSiteUrl(" example.vercel.app/portfolio "), "https://example.vercel.app");
@@ -34,5 +35,11 @@ const many = toNotifications([1, 2, 3, 4, 5].map((n) => ({ ...a, key: `k${n}` })
 assert.equal(many.length, 1);
 assert.match(many[0].title, /5건/);
 assert.match(many[0].body, /외 2건/);
+
+// Updates: compared by number; versionCode follows version, or Android refuses the update.
+assert.ok(isNewer("0.10.0", "0.9.9") && isNewer("1.0.0", "0.9.9") && isNewer("0.2.1", "0.2.0"));
+assert.ok(!isNewer("0.2.0", "0.2.0") && !isNewer("0.1.9", "0.2.0") && !isNewer("latest", "0.2.0"));
+const [major, minor, patch] = app.expo.version.split(".").map(Number);
+assert.equal(app.expo.android.versionCode, major * 10_000 + minor * 100 + patch, "mobile/app.json: versionCode = major*10000 + minor*100 + patch");
 
 console.log("check-mobile: all checks passed");

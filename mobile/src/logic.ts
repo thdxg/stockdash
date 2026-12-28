@@ -57,3 +57,13 @@ export function toNotifications(fresh: FeedAlert[]): { title: string; body: stri
   if (fresh.length <= 3) return fresh.map((a) => ({ title: head(a), body: (a.details ?? []).slice(0, 2).join("\n") }));
   return [{ title: `StockDash 알림 ${fresh.length}건`, body: [...fresh.slice(0, 3).map(head), `외 ${fresh.length - 3}건`].join("\n") }];
 }
+
+/** True when version `a` (x.y.z) is newer than `b`. Anything that is not x.y.z is never newer. */
+export function isNewer(a: string, b: string): boolean {
+  const parse = (v: string) => /^(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number);
+  const x = parse(a);
+  const y = parse(b);
+  if (!x || !y) return false;
+  const i = x.findIndex((n, k) => n !== y[k]);
+  return i >= 0 && x[i] > y[i];
+}
