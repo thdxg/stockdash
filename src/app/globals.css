@@ -61,6 +61,17 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Room for the phone's status and navigation bars. An Android app that shows the site in a
+   WebView (mobile/) already leaves that room itself, yet still reports the insets. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+:root[data-webview] {
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+}
+
 :root {
   /* Light: off-white canvas, white panels, hairline borders. */
   --background: oklch(0.982 0.002 250);

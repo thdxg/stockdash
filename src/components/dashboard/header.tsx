@@ -23,7 +23,7 @@ export function Header({ marketSwitch }: { marketSwitch?: React.ReactNode }) {
   const { openPalette } = useCommand();
 
   return (
-    <header className="sticky top-0 z-30 border-b bg-background/90 pt-[env(safe-area-inset-top)] backdrop-blur supports-backdrop-filter:bg-background/75">
+    <header className="sticky top-0 z-30 border-b bg-background/90 pt-[var(--safe-top)] backdrop-blur supports-backdrop-filter:bg-background/75">
       <div className="flex h-12 items-center gap-2 px-3 sm:px-4">
         <SidebarTrigger className="-ml-1 hidden md:inline-flex" />
         <span aria-hidden className="hidden h-4 w-px bg-border md:block" />

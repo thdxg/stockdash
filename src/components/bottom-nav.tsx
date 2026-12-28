@@ -29,7 +29,7 @@ function BottomNavView({ pathname }: { pathname: string }) {
   return (
     <nav
       aria-label="주요 메뉴"
-      className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 pb-[var(--safe-bottom)] backdrop-blur md:hidden"
     >
       <ul className="grid grid-cols-5">
         {PRIMARY.map((item) => {
@@ -69,7 +69,7 @@ function BottomNavView({ pathname }: { pathname: string }) {
         </li>
       </ul>
       <Sheet open={more} onOpenChange={setMore}>
-        <SheetContent side="bottom" className="rounded-t-xl pb-[calc(1rem+env(safe-area-inset-bottom))]">
+        <SheetContent side="bottom" className="rounded-t-xl pb-[calc(1rem+var(--safe-bottom))]">
           <SheetHeader className="pb-0">
             <SheetTitle>전체 메뉴</SheetTitle>
             <SheetDescription className="sr-only">이동할 페이지를 고르세요</SheetDescription>

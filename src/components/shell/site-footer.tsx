@@ -1,7 +1,7 @@
 /** Data sources, delay and the book's 가정값 caveat. Shown on every page. */
 export function SiteFooter() {
   return (
-    <footer className="mx-auto w-full max-w-[1600px] px-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] text-[11px] leading-relaxed text-muted-foreground sm:px-4 md:pb-6">
+    <footer className="mx-auto w-full max-w-[1600px] px-3 pb-[calc(5.5rem+var(--safe-bottom))] text-[11px] leading-relaxed text-muted-foreground sm:px-4 md:pb-6">
       <div className="grid gap-x-6 gap-y-1 border-t pt-3 md:grid-cols-[auto_1fr_auto]">
         <p>
           <span className="font-medium text-foreground/80">데이터</span> 시세 한국 네이버 증권(KRX 종가) · 미국 Yahoo Finance · 선물·옵션·수급 네이버 증권 · 15~20분 이상 지연될 수

@@ -34,6 +34,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="min-h-full">
+        {/* Before the first paint: Android WebViews say "; wv)" in their user agent (globals.css, --safe-*). */}
+        <script dangerouslySetInnerHTML={{ __html: 'if(/; wv\\)/.test(navigator.userAgent))document.documentElement.setAttribute("data-webview","")' }} />
         <a
           href="#main"
           className="sr-only z-50 rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:ring-2 focus:ring-ring"
