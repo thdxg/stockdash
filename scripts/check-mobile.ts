@@ -36,10 +36,9 @@ assert.equal(many.length, 1);
 assert.match(many[0].title, /5건/);
 assert.match(many[0].body, /외 2건/);
 
-// Updates: compared by number; versionCode follows version, or Android refuses the update.
+// Updates: compared by number. CI replaces the last part of the version with its run number.
 assert.ok(isNewer("0.10.0", "0.9.9") && isNewer("1.0.0", "0.9.9") && isNewer("0.2.1", "0.2.0"));
 assert.ok(!isNewer("0.2.0", "0.2.0") && !isNewer("0.1.9", "0.2.0") && !isNewer("latest", "0.2.0"));
-const [major, minor, patch] = app.expo.version.split(".").map(Number);
-assert.equal(app.expo.android.versionCode, major * 10_000 + minor * 100 + patch, "mobile/app.json: versionCode = major*10000 + minor*100 + patch");
+assert.match(app.expo.version, /^\d+\.\d+\.\d+$/, "mobile/app.json: version must be x.y.z");
 
 console.log("check-mobile: all checks passed");

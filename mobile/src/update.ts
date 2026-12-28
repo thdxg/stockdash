@@ -40,7 +40,7 @@ function prepare(force: boolean): Promise<boolean> {
 async function download(force: boolean): Promise<boolean> {
   if (ready) return true;
   if (!native.canInstall()) return false;
-  if (!force && Date.now() - Number(await AsyncStorage.getItem(CHECKED)) < 6 * HOUR) return false;
+  if (!force && Date.now() - Number(await AsyncStorage.getItem(CHECKED)) < HOUR) return false;
   const version = await latestVersion();
   await AsyncStorage.setItem(CHECKED, String(Date.now()));
   if (!version || !isNewer(version, currentVersion)) return false;
@@ -79,7 +79,7 @@ TaskManager.defineTask(TASK, async () => {
 /** Starts automatic updates; call once when the app opens. Returns a cleanup function. */
 export function startAutoUpdate() {
   const run = () => autoUpdate().catch(() => {}); // no connection: the next check tries again
-  BackgroundTask.registerTaskAsync(TASK, { minimumInterval: 6 * 60 }).catch(() => {});
+  BackgroundTask.registerTaskAsync(TASK, { minimumInterval: 60 }).catch(() => {});
   run();
   const sub = AppState.addEventListener("change", run);
   return () => sub.remove();

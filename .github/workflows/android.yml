@@ -1,12 +1,12 @@
-# Builds the Android APK (mobile/), checks it on an emulator, and publishes it as a GitHub
-# Release when the version in mobile/app.json has not been released yet. Installed apps
-# update themselves to the latest release.
+# On every push to main: builds the Android APK (mobile/), checks it on an emulator and
+# publishes it as a GitHub Release. Installed apps update themselves to the latest release.
+# Run it by hand on another branch to build and check without publishing.
 name: Android app
 
 on:
   workflow_dispatch:
   push:
-    paths: ["mobile/**", ".github/workflows/android.yml"]
+    branches: [main]
 
 permissions:
   contents: write # releases
@@ -35,6 +35,11 @@ jobs:
           java-version: 17
       - run: npm ci
       - run: npm run typecheck
+      # Version x.y.N: x.y from app.json, N = this run's number, so every build is newer than the last.
+      - run: |
+          jq --argjson n "$GITHUB_RUN_NUMBER" '.expo.version |= sub("[0-9]+$"; "\($n)") | .expo.android.versionCode = 1000 + $n' app.json > app.tmp
+          mv app.tmp app.json
+          jq -c '[.expo.version, .expo.android.versionCode]' app.json
       - run: npx expo prebuild --platform android --no-install
       # arm64 for phones, x86_64 for the emulator below.
       - run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon
@@ -72,7 +77,8 @@ jobs:
           path: mobile/smoke/
           if-no-files-found: ignore
           retention-days: 7
-      - name: Publish a new version
+      - name: Publish
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
