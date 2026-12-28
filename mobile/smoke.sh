@@ -43,13 +43,14 @@ if [ -z "$LATEST" ]; then
 else
   adb uninstall $PKG
   adb install old.apk
+  adb shell dumpsys package $PKG | grep "versionName=0.0.1"
   adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow
   adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
   adb shell dumpsys deviceidle whitelist +$PKG
   start
   wait_for "$LOGIN"
   adb exec-out screencap -p > smoke/3-old.png
-  sleep 40 # quiet download; nothing is tapped or confirmed
+  sleep 15 # quiet download, finished off screen if slower; nothing is tapped or confirmed
   adb shell input keyevent KEYCODE_HOME
   for _ in $(seq 30); do
     adb shell dumpsys package $PKG | grep -q "versionName=$LATEST" && break

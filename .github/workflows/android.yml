@@ -34,6 +34,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      # Reuses downloads, compiled Kotlin/Java and native code from the last build on main.
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: hendrikmuhs/ccache-action@09796de3aba68a239654db44985aa6eba86aed68 # v1
+        with:
+          key: android
       - run: npm ci
       - run: npm run typecheck
       # Version x.y.N: x.y from app.json, N = this run's number, so every build is newer than the last.
@@ -43,14 +48,21 @@ jobs:
           jq -c '[.expo.version, .expo.android.versionCode]' app.json
       - run: npx expo prebuild --platform android --no-install
       # arm64 for phones, x86_64 for the emulator below.
-      - run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon
+      - run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --build-cache
         working-directory: mobile/android
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
       - run: cp android/app/build/outputs/apk/release/app-release.apk StockDash.apk
-      # The same app with an old version number, to test the in-app update.
+      # The same app with an old version number in its manifest, to test the in-app update.
+      # BuildConfig (unused by the app) keeps the new number, so the code is not compiled again.
       - run: |
           sed -i -E 's/versionCode [0-9]+/versionCode 1/; s/versionName "[^"]+"/versionName "0.0.1"/' android/app/build.gradle
-          (cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --no-daemon)
+          (cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --build-cache -x generateReleaseBuildConfig -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease)
           cp android/app/build/outputs/apk/release/app-release.apk old.apk
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
       - uses: actions/upload-artifact@v4
         with:
           name: StockDash-Android
@@ -62,9 +74,30 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # A booted emulator is saved once and restored from then on.
+      - uses: actions/cache@v4
+        id: avd
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-34-google_apis-pixel_6
+      - name: Save a booted emulator
+        if: steps.avd.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: echo saved
       - name: Start on an emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           api-level: 34
           arch: x86_64
           target: google_apis
