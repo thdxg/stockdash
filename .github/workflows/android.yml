@@ -58,7 +58,7 @@ jobs:
       # BuildConfig (unused by the app) keeps the new number, so the code is not compiled again.
       - run: |
           sed -i -E 's/versionCode [0-9]+/versionCode 1/; s/versionName "[^"]+"/versionName "0.0.1"/' android/app/build.gradle
-          (cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --build-cache -x generateReleaseBuildConfig -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease)
+          (cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 --build-cache -x generateReleaseBuildConfig -x lintVitalAnalyzeRelease -x lintVitalReportRelease -x lintVitalRelease -x minifyReleaseWithR8)
           cp android/app/build/outputs/apk/release/app-release.apk old.apk
         env:
           CMAKE_C_COMPILER_LAUNCHER: ccache
