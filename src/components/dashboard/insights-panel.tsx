@@ -51,7 +51,7 @@ export function InsightsPanel({
         </CardTitle>
         <CardDescription>
           에이전트 워크플로 작성 ·{" "}
-          {Number.isNaN(when.getTime()) ? insights.generatedAt : when.toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" })}
+          {Number.isNaN(when.getTime()) ? insights.generatedAt : `${when.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" })} KST`}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-[13px] leading-relaxed max-h-[420px] overflow-y-auto lg:max-h-[520px]">

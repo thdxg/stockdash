@@ -177,7 +177,7 @@ Past days' flows are cached long-term per day, and the page re-fetches every min
 ## Agent research notes (optional)
 
 The dashboard reads `data/insights/us.json` and `data/insights/kr.json` (one per market) if they exist and shows them in the research notes panel on the home tab. The numbers never depend on them.
-A scheduled Claude task rewrites both files once a day, at 07:13 KST (after the US close, before the KRX open): it researches news, earnings dates and sector catalysts, then commits the files to `main`. Any other script can write them in the same format.
+A scheduled Claude task rewrites both files twice a day, at 07:13 KST (after the US close, before the KRX open) and 19:13 KST (after the KRX close, before the US open): it researches news, earnings dates and sector catalysts, then commits the files to `main`. Any other script can write them in the same format.
 Format (`src/lib/insights.ts`):
 
 ```json
