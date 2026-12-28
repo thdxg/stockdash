@@ -176,7 +176,7 @@ Past days' flows are cached long-term per day, and the page re-fetches every min
 
 ## Agent research notes (optional)
 
-The dashboard reads `data/insights/us.json` and `data/insights/kr.json` (one per market) if they exist and shows them in the research notes panel on the home tab. The numbers never depend on them.
+The dashboard reads `data/insights/us.json` and `data/insights/kr.json` (one per market) from GitHub (`main`) at runtime and shows them in the research notes panel on the home tab. The numbers never depend on them.
 A scheduled Claude task rewrites both files twice a day, at 07:13 KST (after the US close, before the KRX open) and 19:13 KST (after the KRX close, before the US open): it researches news, earnings dates and sector catalysts, then commits the files to `main`. Any other script can write them in the same format.
 Format (`src/lib/insights.ts`):
 
@@ -193,7 +193,7 @@ Format (`src/lib/insights.ts`):
 ```
 
 `sectorId` values are the `id`s in `src/lib/universe.ts` and `src/lib/universe-kr.ts`.
-On Vercel the filesystem is read-only at runtime, so the agent should commit the files to the repo, which triggers a redeploy (`next.config.ts` bundles `data/insights/` with the server).
+The agent commits the files to `main`. They are not part of the deployed bundle: the site fetches them from `raw.githubusercontent.com` and shows a new version within several minutes. A push that changes only `data/insights/` does not redeploy the site (`ignoreCommand` in `vercel.json`) or build the phone app. A failed fetch shows an empty panel, never an error.
 
 ## Private operations: portfolio, IRP, plans, journal (`/portfolio`, `/exposure`, `/irp`, `/plans`, `/journal`, `/settings`)
 

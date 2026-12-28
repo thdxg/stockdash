@@ -1,4 +1,4 @@
-# On every push to main: builds the Android APK (mobile/), checks it on an emulator and
+# On every push to main that changes mobile/: builds the Android APK (mobile/), checks it on an emulator and
 # publishes it as a GitHub Release. Installed apps update themselves to the latest release.
 # Run it by hand on another branch to build and check without publishing.
 name: Android app
@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths: ["mobile/**", ".github/workflows/android.yml"]
 
 permissions:
   contents: write # releases

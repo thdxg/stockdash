@@ -35,7 +35,7 @@ export function InsightsPanel({
             <Bot className="size-4" /> 리서치 노트
           </CardTitle>
           <CardDescription>
-            아직 에이전트 리서치가 없습니다. 에이전트 실행이 <code className="font-mono">data/insights/</code>을 작성하면
+            아직 에이전트 리서치가 없거나 GitHub에서 불러오지 못했습니다. <code className="font-mono">data/insights/</code>에 노트가 올라오면
             뉴스, 주가 촉매, 섹터 노트가 여기에 함께 표시됩니다.
           </CardDescription>
         </CardHeader>
