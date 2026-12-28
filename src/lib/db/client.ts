@@ -82,6 +82,21 @@ async function connect(): Promise<Db> {
   return db;
 }
 
+/**
+ * Runs `fn` again once when the connection could not be opened in time. A serverless instance
+ * that wakes from a pause can fire the connect timer at once (its clock jumped), although the
+ * database is fine. Nothing was sent to the database in that case, so a retry cannot repeat a write.
+ */
+export async function retryConnect<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if ((e as { code?: string } | null)?.code !== "CONNECT_TIMEOUT") throw e;
+    console.warn("[db] connect timed out, retrying once");
+    return fn();
+  }
+}
+
 async function connectPostgres(url: string): Promise<Db> {
   const { default: postgres } = await import("postgres");
   const sql = postgres(url, {
@@ -94,7 +109,7 @@ async function connectPostgres(url: string): Promise<Db> {
   });
   const wrap = (s: typeof sql): Queryable => ({
     async query<T extends Row>(text: string, params: unknown[] = []) {
-      const rows = await s.unsafe(text, params as never[]);
+      const rows = await retryConnect(async () => s.unsafe(text, params as never[]));
       return [...rows] as unknown as T[];
     },
   });
@@ -102,7 +117,7 @@ async function connectPostgres(url: string): Promise<Db> {
     kind: "postgres",
     ...wrap(sql),
     async transaction<T>(fn: (tx: Queryable) => Promise<T>) {
-      return (await sql.begin((tx) => fn(wrap(tx as unknown as typeof sql)))) as T;
+      return (await retryConnect(async () => sql.begin((tx) => fn(wrap(tx as unknown as typeof sql))))) as T;
     },
   };
 }
