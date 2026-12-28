@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "StockDash",
+    "slug": "stockdash",
+    "version": "0.1.0",
+    "platforms": ["android"],
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "app.stockdash.mobile",
+      "versionCode": 1,
+      "allowBackup": false,
+      "adaptiveIcon": { "foregroundImage": "./assets/adaptive.png", "backgroundColor": "#16181d" },
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"]
+    },
+    "plugins": [
+      ["expo-splash-screen", { "image": "./assets/adaptive.png", "imageWidth": 200, "backgroundColor": "#16181d" }],
+      ["expo-notifications", { "icon": "./assets/notification.png", "color": "#ec4647" }],
+      "expo-secure-store",
+      "expo-background-task",
+      "expo-status-bar"
+    ]
+  }
+}

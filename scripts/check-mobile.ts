@@ -1,21 +1,20 @@
-// Checks for the desktop app's pure rules (electron/logic.mjs): site address, link routing,
-// which alerts are new on this computer. Run: npx tsx scripts/check-desktop.ts
+// Checks for the mobile app's pure rules (mobile/src/logic.ts): site address, link routing,
+// which alerts are new on this phone. Run: npx tsx scripts/check-mobile.ts
 import assert from "node:assert/strict";
-import { diffAlerts, linkTarget, normalizeSiteUrl, toNotifications } from "../electron/logic.mjs";
+import { diffAlerts, linkTarget, normalizeSiteUrl, toNotifications } from "../mobile/src/logic";
 
-// Site address: HTTPS only, except this computer.
+// Site address: HTTPS only.
 assert.equal(normalizeSiteUrl(" example.vercel.app/portfolio "), "https://example.vercel.app");
 assert.equal(normalizeSiteUrl("https://example.com/"), "https://example.com");
-assert.equal(normalizeSiteUrl("localhost:3000"), "http://localhost:3000");
-for (const bad of ["", null, "http://example.com", "file:///etc/passwd", "javascript:alert(1)", "https://u:p@example.com", "http://localhost.evil.com"])
-  assert.equal(normalizeSiteUrl(bad), null, String(bad));
+assert.equal(normalizeSiteUrl("example.com:8443/x"), "https://example.com:8443");
+for (const bad of ["", null, "http://example.com", "file:///etc/passwd", "javascript:alert(1)", "https://u:p@example.com"]) assert.equal(normalizeSiteUrl(bad), null, String(bad));
 
-// Links: only the exact origin stays in the app; non-web schemes never reach the OS.
+// Links: only the exact origin stays in the app; non-web schemes go nowhere.
 const site = "https://example.com";
 assert.equal(linkTarget("https://example.com/stock/AAPL", site), "app");
 assert.equal(linkTarget("https://example.com.evil.com/", site), "browser");
 assert.equal(linkTarget("https://dart.fss.or.kr/x", site), "browser");
-for (const bad of ["file:///C:/x.exe", "smb://host/x", "javascript:alert(1)", "not a url"]) assert.equal(linkTarget(bad, site), "block", bad);
+for (const bad of ["intent://x#Intent;end", "file:///sdcard/x", "javascript:alert(1)", "not a url"]) assert.equal(linkTarget(bad, site), "block", bad);
 
 // Alerts: once per state; again when severity, state or first detection changes; never when 확인.
 const a = { key: "k1", severity: "warning", severityKo: "주의", state: "near", title: "집중도", details: ["a", "b", "c"], firstSeenAt: "2026-12-28T00:00:00Z", ackedAt: null };
@@ -36,4 +35,4 @@ assert.equal(many.length, 1);
 assert.match(many[0].title, /5건/);
 assert.match(many[0].body, /외 2건/);
 
-console.log("check-desktop: all checks passed");
+console.log("check-mobile: all checks passed");

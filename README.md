@@ -318,7 +318,7 @@ GET /api/alerts?token=…&mark=sent&keys=a,b   marks only these keys as sent
 GET /api/alerts?token=…&mark=ack&keys=a,b    확인: not sent again until the state changes
 ```
 
-Add `&client=desktop` when the desktop app reads the feed: the read is not recorded in `alert_feed_state`, so it cannot hide a stopped scheduled task. The app never marks alerts sent.
+Add `&client=app` when the phone app reads the feed: the read is not recorded in `alert_feed_state`, so it cannot hide a stopped scheduled task. The app never marks alerts sent.
 
 Response: `send` (anything pending), `text` (Korean, at most 5 lines, 긴급 → 주의 → 참고, overflow as "외 n건"), `pending`, `active` and `activeText`, `resolved` (last 24 h), `counts`, `marked`, `sections` (ok and time per check) and `notes`. Without a database only the environment check runs and nothing is de-duplicated.
 
@@ -326,9 +326,9 @@ Suggested scheduled-task flow: call with `&mark=sent`; if `send` is true, push `
 
 Checks: `npx tsx scripts/check-alerts.ts`.
 
-## Windows and Android apps (`electron/`)
+## Phone app (`mobile/`)
 
-Android: install the site from Chrome (PWA). Windows: a thin Electron window around the deployed site, with a tray icon, desktop notifications from `/api/alerts`, a global shortcut and start at login. It holds no analysis code or data. Setup, builds and limits: [`electron/README.md`](electron/README.md). Checks: `npx tsx scripts/check-desktop.ts`.
+Desktop: use the site in a browser. Android: a React Native (Expo) app that opens the deployed site, with the phone's back button, outside links in the browser, an offline screen and optional background notifications from `/api/alerts`. It holds no analysis code or data. Setup, builds and limits: [`mobile/README.md`](mobile/README.md). Checks: `npx tsx scripts/check-mobile.ts`.
 
 ## 전업 전환 게이트 (`/gate`, outside the book)
 

@@ -11,7 +11,7 @@ import { dbStatus, getDb } from "@/lib/db/client";
 //   GET /api/alerts?token=…&mark=sent            same, and mark this response's pending alerts as sent
 //   GET /api/alerts?token=…&mark=sent&keys=a,b   mark only these keys as sent
 //   GET /api/alerts?token=…&mark=ack&keys=a,b    mark as 확인 (not sent again until the state changes)
-//   …&client=desktop                             the desktop app (electron/): not counted as a read by the
+//   …&client=app                                 the phone app (mobile/): not counted as a read by the
 //                                                scheduled task, so a stopped task still shows as stale
 //
 // The token (ALERTS_TOKEN) is read-only: it opens this route and nothing else (proxy.ts lets
@@ -74,7 +74,7 @@ export async function GET(request: Request) {
         // The response still lists what was pending before marking, so the caller can send it.
       }
       resolved = await recentlyResolved(db, 24, now);
-      if (url.searchParams.get("client") !== "desktop") await noteFeedRead(db, now, marked?.what === "sent" ? marked.keys.length : null);
+      if (url.searchParams.get("client") !== "app") await noteFeedRead(db, now, marked?.what === "sent" ? marked.keys.length : null);
     } catch (e) {
       stateNote = `알림 상태 저장 실패: ${e instanceof Error ? e.message : String(e)} (중복 방지 없이 전부 보냄)`;
     }
