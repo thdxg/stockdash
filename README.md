@@ -193,7 +193,7 @@ Format (`src/lib/insights.ts`):
 ```
 
 `sectorId` values are the `id`s in `src/lib/universe.ts` and `src/lib/universe-kr.ts`.
-The agent commits the files to `main`. They are not part of the deployed bundle: the site fetches them from `raw.githubusercontent.com` and shows a new version within several minutes. A push that changes only `data/insights/` does not redeploy the site (`ignoreCommand` in `vercel.json`) or build the phone app. A failed fetch shows an empty panel, never an error.
+The agent commits the files to `main`. They are not part of the deployed bundle: the site fetches them from `raw.githubusercontent.com` through one shared cache (30 minutes; the 새로고침 button skips it), so about two requests an hour per market, and none to the rate-limited GitHub API. A push that changes only `data/insights/` does not redeploy the site (`ignoreCommand` in `vercel.json`) or build the phone app. A failed fetch shows an empty panel, never an error.
 
 ## Private operations: portfolio, IRP, plans, journal (`/portfolio`, `/exposure`, `/irp`, `/plans`, `/journal`, `/settings`)
 
