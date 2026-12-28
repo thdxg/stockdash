@@ -53,6 +53,7 @@ jobs:
         env:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_COMPILERCHECK: content # the NDK is installed anew each time, so its dates differ
       - run: cp android/app/build/outputs/apk/release/app-release.apk StockDash.apk
       # The same app with an old version number in its manifest, to test the in-app update.
       # BuildConfig (unused by the app) keeps the new number, so the code is not compiled again.
@@ -63,6 +64,7 @@ jobs:
         env:
           CMAKE_C_COMPILER_LAUNCHER: ccache
           CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_COMPILERCHECK: content
       - uses: actions/upload-artifact@v4
         with:
           name: StockDash-Android
