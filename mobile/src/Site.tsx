@@ -59,6 +59,7 @@ export function Site({ site, open, onOpened, onSettings }: Props) {
           setCanGoBack(n.canGoBack);
         }}
         onRenderProcessGone={() => web.current?.reload()}
+        setBuiltInZoomControls={false} // no pinch zoom of the page; charts handle their own touches
         allowFileAccess={false}
         geolocationEnabled={false}
         mixedContentMode="never"
