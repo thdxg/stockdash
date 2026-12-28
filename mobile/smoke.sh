@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Emulator check (CI): the APK installs, opens the first-run screen, saves an address, loads a
-# page and survives a restart. Uses example.com, not the real site.
+# Emulator check (CI): the APK installs, asks its first-run question, opens the site's login
+# page (reads it only, never logs in), and an older build updates itself.
 set -euo pipefail
 PKG=app.stockdash.mobile
 mkdir -p smoke
@@ -20,21 +20,21 @@ tap() { # text or description
   adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
 }
 
+start() { adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null; }
+LOGIN="비밀번호를 입력하세요" # the site's login page
+
 adb install -r StockDash.apk
-adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null
-wait_for "StockDash 앱 설정"
-adb exec-out screencap -p > smoke/1-settings.png
-tap "사이트 주소"
-sleep 1
-adb shell input text "example.com"
-adb shell input keyevent 111 # close the keyboard
-sleep 1
-tap "저장"
-wait_for "Example Domain"
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
+adb shell dumpsys deviceidle whitelist +$PKG
+start
+wait_for "자동 업데이트를 켤까요?"
+adb exec-out screencap -p > smoke/1-first-run.png
+tap "나중에"
+wait_for "$LOGIN"
 adb exec-out screencap -p > smoke/2-site.png
 adb shell am force-stop $PKG
-adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null
-wait_for "Example Domain"
+start
+wait_for "$LOGIN" # and no second question over it
 
 # Automatic update: an old build replaces itself with the latest release once it leaves the screen.
 LATEST=$(curl -fsSL https://github.com/youngseonglee-create/stockdash/releases/latest/download/version.json | jq -r .version || true)
@@ -44,8 +44,10 @@ else
   adb uninstall $PKG
   adb install old.apk
   adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow
-  adb shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null
-  wait_for "켜짐 · 현재 0.0.1"
+  adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
+  adb shell dumpsys deviceidle whitelist +$PKG
+  start
+  wait_for "$LOGIN"
   adb exec-out screencap -p > smoke/3-old.png
   sleep 40 # quiet download; nothing is tapped or confirmed
   adb shell input keyevent KEYCODE_HOME

@@ -318,7 +318,7 @@ GET /api/alerts?token=…&mark=sent&keys=a,b   marks only these keys as sent
 GET /api/alerts?token=…&mark=ack&keys=a,b    확인: not sent again until the state changes
 ```
 
-Add `&client=app` when the phone app reads the feed: the read is not recorded in `alert_feed_state`, so it cannot hide a stopped scheduled task. The app never marks alerts sent.
+The phone app reads the feed with `?client=app` and the site's login cookie instead of the token (read only; `mark` still needs the token): the read is not recorded in `alert_feed_state`, so it cannot hide a stopped scheduled task. The app never marks alerts sent.
 
 Response: `send` (anything pending), `text` (Korean, at most 5 lines, 긴급 → 주의 → 참고, overflow as "외 n건"), `pending`, `active` and `activeText`, `resolved` (last 24 h), `counts`, `marked`, `sections` (ok and time per check) and `notes`. Without a database only the environment check runs and nothing is de-duplicated.
 

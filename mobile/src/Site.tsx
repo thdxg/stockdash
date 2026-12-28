@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
+import { checkAlerts } from "./alerts";
 import { linkTarget } from "./logic";
 import { palette } from "./theme";
 
@@ -24,6 +25,14 @@ export function Site({ site, open, onOpened, onSettings }: Props) {
     });
     return () => sub.remove();
   }, [canGoBack]);
+
+  // Leaving the login page means the owner has just logged in: start on the alerts now.
+  const atLogin = url.startsWith(`${site}/login`);
+  const wasAtLogin = useRef(atLogin);
+  useEffect(() => {
+    if (wasAtLogin.current && !atLogin) checkAlerts();
+    wasAtLogin.current = atLogin;
+  }, [atLogin]);
 
   useEffect(() => {
     if (!open) return;

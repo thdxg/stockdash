@@ -2,7 +2,6 @@
 // (.github/workflows/android.yml publishes them). A new version is downloaded quietly and
 // installed while the app is not on screen, because installing closes it.
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { requireNativeModule } from "expo";
 import * as Application from "expo-application";
 import * as BackgroundTask from "expo-background-task";
 import { fetch } from "expo/fetch";
@@ -10,15 +9,7 @@ import { File, Paths } from "expo-file-system";
 import * as TaskManager from "expo-task-manager";
 import { Alert, AppState } from "react-native";
 import { isNewer } from "./logic";
-
-/** modules/app-updater */
-const native = requireNativeModule<{
-  silent: boolean;
-  canInstall(): boolean;
-  openInstallSettings(): void;
-  lastError(): string | null;
-  install(uri: string): Promise<void>;
-}>("AppUpdater");
+import { native } from "./native";
 
 const LATEST = "https://github.com/youngseonglee-create/stockdash/releases/latest/download";
 const TASK = "stockdash-update";
@@ -27,9 +18,6 @@ const CHECKED = "update.checked";
 const HOUR = 3_600_000;
 
 export const currentVersion = Application.nativeApplicationVersion ?? "0.0.0";
-export const canUpdate = () => native.canInstall();
-export const allowUpdates = () => native.openInstallSettings();
-export const updateError = () => native.lastError();
 
 /** Newest released version, or null when nothing is published yet. Throws without a connection. */
 async function latestVersion(): Promise<string | null> {
@@ -99,7 +87,7 @@ export function startAutoUpdate() {
 
 /** 업데이트 확인 button: installs right away and always answers. */
 export async function updateNow() {
-  if (!native.canInstall()) return allowUpdates();
+  if (!native.canInstall()) return native.openInstallSettings();
   try {
     if (await prepare(true)) await install();
     else Alert.alert("최신 버전입니다", `현재 버전 ${currentVersion}`);

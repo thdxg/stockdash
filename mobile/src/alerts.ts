@@ -1,11 +1,11 @@
-// Optional phone notifications from /api/alerts, checked in the background by Android's
-// WorkManager. Never marks alerts sent, so the Claude app push is unaffected.
+// Phone notifications from /api/alerts, checked in the background by Android's WorkManager
+// with the login cookie of the WebView. Never marks alerts sent, so the Claude app push is unaffected.
 import * as BackgroundTask from "expo-background-task";
 import { fetch } from "expo/fetch";
 import * as Notifications from "expo-notifications";
 import * as TaskManager from "expo-task-manager";
 import { diffAlerts, type FeedAlert, toNotifications } from "./logic";
-import { getSeen, getSite, getToken, setSeen, setStatus } from "./store";
+import { getLoggedIn, getSeen, getSite, setLoggedIn, setSeen, setStatus } from "./store";
 
 const TASK = "stockdash-alerts";
 const CHANNEL = "alerts";
@@ -17,18 +17,17 @@ Notifications.setNotificationHandler({
 
 TaskManager.defineTask(TASK, async () => ((await checkAlerts()) ? BackgroundTask.BackgroundTaskResult.Success : BackgroundTask.BackgroundTaskResult.Failed));
 
-async function fetchActive(site: string, token: string): Promise<FeedAlert[]> {
+/** Open alerts, or null when not logged in. */
+async function fetchActive(site: string): Promise<FeedAlert[] | null> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 75_000);
   try {
     const res = await fetch(`${site}/api/alerts?client=app`, {
-      headers: { Authorization: `Bearer ${token}` },
-      redirect: "error", // the token must not follow a redirect to another host
-      credentials: "omit",
+      redirect: "error",
+      credentials: "include", // the WebView's cookies for this site
       signal: abort.signal,
     });
-    if (res.status === 401) throw new Error("알림 토큰이 맞지 않습니다");
-    if (res.status === 503) throw new Error("서버에 ALERTS_TOKEN이 설정되지 않았습니다");
+    if (res.status === 401) return null;
     if (!res.ok) throw new Error(`서버 오류 (${res.status})`);
     const data = (await res.json()) as { active?: FeedAlert[] };
     if (!Array.isArray(data.active)) throw new Error("알림 응답 형식이 다릅니다");
@@ -37,6 +36,8 @@ async function fetchActive(site: string, token: string): Promise<FeedAlert[]> {
     clearTimeout(timer);
   }
 }
+
+const show = (n: { title: string; body: string }, path: string) => Notifications.scheduleNotificationAsync({ content: { ...n, data: { path } }, trigger: { channelId: CHANNEL } });
 
 let running: Promise<boolean> | null = null;
 
@@ -47,21 +48,27 @@ export function checkAlerts(): Promise<boolean> {
 }
 
 async function run(): Promise<boolean> {
-  const [site, token] = await Promise.all([getSite(), getToken().catch(() => null)]);
-  if (!site || !token) return true;
+  const site = await getSite();
   const at = new Date().toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
   try {
-    const active = await fetchActive(site, token);
+    const active = await fetchActive(site);
     if ((await getSite()) !== site) return true; // the site changed while waiting
+    if (!active) {
+      await setStatus(`${at} · 로그인하면 알림을 확인합니다`);
+      if (await getLoggedIn()) {
+        await setLoggedIn(false);
+        await show({ title: "StockDash 로그인이 만료됐습니다", body: "앱을 열어 다시 로그인하면 알림을 계속 받습니다." }, "/login");
+      }
+      return true;
+    }
+    await setLoggedIn(true);
     const { fresh, seen } = diffAlerts(active, await getSeen());
     // Without permission nothing is shown, so nothing is recorded as seen.
     if (!(await Notifications.getPermissionsAsync()).granted) {
       await setStatus(`${at} 확인 · 휴대폰 설정에서 알림이 꺼져 있습니다`);
       return true;
     }
-    for (const n of toNotifications(fresh)) {
-      await Notifications.scheduleNotificationAsync({ content: { ...n, data: { path: "/alerts" } }, trigger: { channelId: CHANNEL } });
-    }
+    for (const n of toNotifications(fresh)) await show(n, "/alerts");
     await setSeen(seen);
     await setStatus(`${at} 확인 · 현재 ${active.length}건`);
     return true;
@@ -71,15 +78,12 @@ async function run(): Promise<boolean> {
   }
 }
 
-/** Turns background checks on or off to match the saved token. Returns false if permission was refused. */
-export async function applyAlerts(enabled: boolean): Promise<boolean> {
-  if (!enabled) {
-    if (await TaskManager.isTaskRegisteredAsync(TASK)) await BackgroundTask.unregisterTaskAsync(TASK);
-    return true;
-  }
+/** Always on. Returns false if the owner has turned notifications off on the phone. */
+export async function startAlerts(): Promise<boolean> {
   // The channel must exist before Android 13+ shows the permission dialog.
   await Notifications.setNotificationChannelAsync(CHANNEL, { name: "StockDash 알림", importance: Notifications.AndroidImportance.HIGH });
-  const { granted } = await Notifications.requestPermissionsAsync();
   await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: EVERY_MINUTES });
+  const { granted } = await Notifications.requestPermissionsAsync();
+  if (granted) checkAlerts();
   return granted;
 }

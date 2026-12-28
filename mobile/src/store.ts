@@ -1,19 +1,21 @@
-// What the app keeps on the phone: the site address, the alerts token (Android Keystore) and
-// which alerts were already shown. No market or account data.
+// What the app keeps on the phone. No market or account data, and no secrets: the login is the
+// site's own cookie, kept by the WebView.
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as SecureStore from "expo-secure-store";
 import { normalizeSiteUrl, type Seen } from "./logic";
+
+export const DEFAULT_SITE = "https://stockdash-drab.vercel.app";
 
 const SITE = "site";
 const SEEN = "alerts.seen";
 const STATUS = "alerts.status";
-const TOKEN = "alerts.token";
+const LOGGED_IN = "alerts.loggedIn";
 
-export const getSite = async () => normalizeSiteUrl(await AsyncStorage.getItem(SITE));
+export const getSite = async () => normalizeSiteUrl(await AsyncStorage.getItem(SITE)) ?? DEFAULT_SITE;
 export const setSite = (site: string) => AsyncStorage.setItem(SITE, site);
 
-export const getToken = () => SecureStore.getItemAsync(TOKEN);
-export const setToken = (token: string | null) => (token ? SecureStore.setItemAsync(TOKEN, token) : SecureStore.deleteItemAsync(TOKEN));
+/** Whether the last alert check was logged in, to say once when the login has expired. */
+export const getLoggedIn = async () => (await AsyncStorage.getItem(LOGGED_IN)) === "1";
+export const setLoggedIn = (yes: boolean) => AsyncStorage.setItem(LOGGED_IN, yes ? "1" : "0");
 
 export async function getSeen(): Promise<Seen> {
   try {
