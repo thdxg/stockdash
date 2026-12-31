@@ -1,53 +1,58 @@
 {
-  "generatedAt": "2026-12-31T19:20:00+09:00",
-  "summary": "미국 증시는 30일(수) 사흘째 내렸고 낙폭이 커졌습니다. S&P 500은 7,331.44(-0.84%), 나스닥은 24,729.82(-0.83%), 다우는 49,962.51(-0.98%)로 50,000선 아래로 내려왔고, 11개 섹터가 모두 하락했습니다. 오후 2시(ET) 공개된 12월 FOMC 의사록에서 거의 모든 참석자가 추가 인상이 적절하다고 봤고 2027년 초 긴축이 더 이어질 것이라는 내용이 나와, 의사록 공개 뒤 나스닥이 장중 저점까지 밀렸다는 보도입니다. 발표 전 CME FedWatch 기준 1월 인상 확률은 약 85%, 3월 추가 인상 확률은 약 62%였습니다. 엔비디아(-2.46%)·META(-2.34%) 등 대형 기술주가 약했고 VIX는 16.82로 올랐습니다. 10년물 금리는 약 5.06%로 5% 위에 머물러 있습니다. 오늘(31일)이 올해 마지막 거래일이고 1월 1일에는 대중 AI 반도체 수출 통제 법안이 서명 없이 발효된다는 보도입니다. S&P 500이 22일 저점 부근(7,318)까지 내려온 만큼, 이 가격대가 지지로 작동하는지가 첫 확인 조건입니다.",
+  "generatedAt": "2027-01-01T07:20:00+09:00",
+  "summary": "미국 증시는 2026년 마지막 거래일인 31일(목) 나흘째 내렸습니다. S&P 500은 7,265.61(-0.90%), 나스닥은 24,493.17(-0.96%), 다우는 49,520.78(-0.88%)로 마감했습니다. 연간으로는 S&P 500 +6.1%(2022년 이후 가장 약한 해), 나스닥 약 +5.3~5.4%, 다우 +3.0%였고, S&P 500은 12월까지 넉 달 연속 월간 하락이었습니다. 마지막 날에는 악재가 겹쳤습니다. 트럼프 대통령이 이란 재공습을 적극 검토한다는 뉴욕타임스 보도에 브렌트유가 장중 약 6% 올랐고, 1월 1일부터 정제 구리 수입에 15% 관세(2028년 30%)를 부과하기로 해 구리 가격과 프리포트(+12.5%)가 급등했습니다. 10년물 국채금리는 5.06%에서 5.21%로 뛰었고 VIX는 장중 19.47까지 올랐다가 17.69로 마감했습니다. S&P 500은 22일 종가(7,318)를 밑돌아 크리스마스 전 상승분을 모두 반납했습니다. 오늘(1월 1일)은 휴장이며, 대중 AI 반도체 수출 통제 법안이 서명 없이 발효되고 구리 관세도 시작된다는 보도입니다. 다음 거래일(1월 4일)에 거래량이 돌아온 뒤 12월 저점 부근이 지지되는지, 금리 5.2%가 이어지는지를 먼저 확인합니다.",
   "marketNotes": [
-    "31일(목) 개장 전(한국시간 31일 오후 7시 무렵): 30일 종가 이후 시장을 바꿀 새 뉴스는 확인되지 않았습니다. 오늘 밤이 올해 마지막 거래일이고, 아래는 30일 종가 기준입니다.",
-    "30일 종가: S&P 500 7,331.44(-0.84%), 나스닥 24,729.82(-0.83%), 다우 49,962.51(-0.98%). 사흘 연속 하락이고 다우는 23일 이후 지켜온 50,000선을 내줬습니다. S&P 500은 장중 7,300.64까지 밀려 22일 종가(7,318.07)를 한때 밑돌았습니다.",
-    "FOMC 의사록(12월 8~9일 회의): 거의 모든 참석자가 추가 금리 인상이 적절하다고 봤고, 2027년 초 긴축이 더 이어질 것이라는 내용이었다는 보도입니다. 다음 인상 시점(월)은 명시되지 않았습니다. 공개 직후 나스닥이 장중 -1.4%, S&P 500이 -1.2%까지 밀렸다가 낙폭을 일부 줄였습니다.",
-    "금리 기대: 의사록 공개 전 CME FedWatch 기준 1월 인상 확률은 약 85%, 3월 추가 인상 확률은 약 62%였습니다. 연준은 12월에 25bp 올렸고, 11월 근원 PCE는 3.4%로 3년 만의 최고였습니다. 10년물 금리는 약 5.06%로 사흘째 5% 위입니다.",
-    "섹터(SPDR ETF 종가): 11개 섹터가 모두 내렸습니다. 소재 XLB -1.70%, 유틸리티 XLU -1.35%, 커뮤니케이션 XLC -1.31%, 부동산 XLRE -1.29%, 필수소비재 XLP -1.28%가 약했고, 기술 XLK -0.63%, 헬스케어 XLV -0.56%는 상대적으로 덜 내렸습니다. 방어주와 금리 민감주까지 함께 빠진 날입니다.",
-    "변동성·종목: VIX는 15.55에서 16.82로 올랐습니다. 엔비디아 -2.46%(136.67달러), META -2.34%, 나이키 -2.84%, American Tower -2.06%로 약했습니다.",
-    "반도체 수출 통제 법안(S. 6088): 트럼프 대통령이 서명하지 않았지만 거부권도 행사하지 않아 1월 1일 서명 없이 법이 된다는 보도입니다. 공식 발효 기록은 1월 1일 이후 확인해야 합니다. 29일에는 10년물 금리가 장중 5.105%까지 오르고 7년물 입찰 수요가 약했습니다.",
-    "남은 일정: 31일(목) 올해 마지막 거래일, 1월 1일 휴장, 1월 6일 CES 2027 개막, 1월 8일 12월 고용보고서. 거래가 얇은 연말에 나온 하락이라, 거래량이 돌아오는 1월 첫 주에 22일 저점(7,318선)과 20·60일선 지지가 확인되는지 봅니다."
+    "31일 종가: S&P 500 7,265.61(-0.90%), 나스닥 24,493.17(-0.96%), 다우 49,520.78(-0.88%). 나흘 연속 하락으로 S&P 500은 22일 종가(7,318.07)를 밑돌아 24일까지의 6거래일 상승분(약 6.6%)을 대부분 반납했습니다.",
+    "2026년 연간: S&P 500은 6,845.50에서 7,265.61로 +6.1%로 2022년 이후 가장 약한 해였고, 나스닥은 약 +5.3~5.4%(매체별), 다우는 +3.0%였습니다. S&P 500은 12월에도 내려 넉 달 연속 월간 하락으로 한 해를 마쳤습니다.",
+    "이란: 트럼프 대통령이 이란 재공습을 적극 검토하고 있다는 뉴욕타임스 보도(30일 밤)에 브렌트유가 장중 약 6% 올라 배럴당 89.38달러를 기록했다는 보도입니다. 다만 에너지 ETF XLE는 +0.11%에 그쳤습니다. 쿠바 공습(28일)에 이어 지정학 변수가 하나 더 늘었습니다.",
+    "구리 관세: 트럼프 대통령이 1월 1일부터 정제 구리 수입에 15% 관세를 부과하고 2028년 30%로 올리기로 했다는 보도입니다. 뉴욕 구리 가격이 급등했고, 미국 정제 구리의 약 70%를 생산한다는 프리포트맥모란이 약 12.5% 올랐습니다. 다만 프리포트의 생산이 멕시코·페루에 집중돼 관세보다 국제 구리 가격의 영향이 크다는 지적도 있습니다.",
+    "금리·변동성: 10년물 국채금리는 5.06%에서 5.21%로 하루에 15bp 올라 연말을 마쳤습니다. 12월 FOMC 의사록이 2027년 초 추가 긴축을 시사한 데 이어 유가 급등이 겹쳤습니다. VIX는 장중 19.47까지 올랐다가 17.69로 마감했습니다.",
+    "섹터(SPDR ETF 종가): 에너지 XLE(+0.11%)만 올랐고, 산업재 XLI -1.49%, 기술 XLK -1.37%, 부동산 XLRE -1.33%가 가장 약했습니다. 28일부터 나흘 동안 방어주까지 함께 밀리는 흐름이 이어졌습니다.",
+    "1월 1일 발효(보도 기준): 대중 AI 반도체 수출 통제 법안(S. 6088)이 대통령 서명 없이 법이 되고, 정제 구리 15% 관세가 시작됩니다. 공식 발효 기록은 1월 1일 이후 확인해야 합니다.",
+    "다음 일정: 1월 1일 휴장, 1월 4일(월) 첫 거래일, 1월 6일 CES 2027 개막, 1월 8일 12월 고용보고서. 연말 얇은 거래에서 나온 하락이라, 거래량이 돌아오는 1월 첫 주에 12월 저점 부근이 지지되는지와 20·60일선 위치를 다시 확인합니다."
   ],
   "sectors": [
     {
       "sectorId": "tech",
-      "view": "neutral",
-      "note": "30일 XLK -0.63%로 시장보다 덜 내렸지만 엔비디아 -2.46%, AMD -0.82%로 반도체가 약했습니다. 매파적 의사록과 금리 5% 위, 1월 1일 수출 통제 법안 발효(보도 기준)가 겹쳐, 22일 저점 지지와 20·60일선을 확인하기 전까지 중립입니다."
+      "view": "bearish",
+      "note": "31일 XLK -1.37%, 엔비디아 -1.33%, AMD -1.41%로 나흘 연속 밀렸습니다. 금리 5.2%, 매파적 의사록, 1월 1일 수출 통제 법안 발효(보도 기준)가 겹쳤고 엔비디아는 22일 급락 저점 아래로 내려와 약세로 낮춥니다."
     },
     {
       "sectorId": "comm",
       "view": "bearish",
-      "note": "XLC는 28일 -0.87%, 29일 -0.84%, 30일 -1.31%로 사흘 연속 섹터 중 약한 쪽이고, META는 30일 -2.34%(705.19달러)였습니다. 24일까지의 강세가 사흘 만에 꺾여 약세로 낮춥니다."
+      "note": "XLC는 28일부터 나흘 연속 내렸고(31일 -0.51%), META는 703.13달러로 24일보다 약 4.6% 낮습니다. 24일까지의 강세가 이어지지 않아 약세로 둡니다."
     },
     {
       "sectorId": "realestate",
       "view": "bearish",
-      "note": "30일 XLRE -1.29%, American Tower -2.06%로 이틀 연속 밀렸습니다. 의사록이 2027년 초 추가 긴축을 시사하고 10년물이 5% 위에 머물러, 금리 흐름이 바뀌기 전까지 약세로 봅니다."
+      "note": "31일 XLRE -1.33%로 사흘 연속 밀렸고, 10년물 금리가 5.21%로 올라 리츠에 가장 불리한 조건이 이어집니다."
     },
     {
       "sectorId": "staples",
       "view": "neutral",
-      "note": "30일 XLP -1.28%로 방어주도 함께 밀렸습니다. 하락장에서 방어 역할을 하지 못한 하루라, 추세 판단은 보류합니다."
+      "note": "31일 XLP -0.25%로 상대적으로 덜 내렸지만, 30일 -1.28% 등 방어 역할은 약했습니다. 추세 판단은 보류합니다."
     },
     {
       "sectorId": "discretionary",
       "view": "neutral",
-      "note": "30일 XLY -0.62%. 아마존 -0.78%, 나이키 -2.84%로 종목별 차이가 큽니다."
+      "note": "31일 XLY -0.72%. 아마존 -0.67%, 나이키 -0.09%로 시장과 함께 내렸습니다."
     },
     {
       "sectorId": "energy",
       "view": "neutral",
-      "note": "29일 +1.30% 뒤 30일 XLE -0.70%로 되돌렸습니다. 유가와 다르게 움직인 29일 상승의 이유는 확인되지 않아 중립으로 둡니다."
+      "note": "이란 재공습 검토 보도에 브렌트유가 장중 약 6% 올랐지만 XLE는 +0.11%에 그쳤습니다. 유가 급등이 에너지주 추세로 이어지는지는 거래량이 돌아오는 1월 첫 주에 확인합니다."
+    },
+    {
+      "sectorId": "materials",
+      "view": "neutral",
+      "note": "1월 1일 시작되는 정제 구리 15% 관세로 프리포트가 약 12.5% 급등했지만, 소재 ETF XLB는 -0.43%였습니다. 한 종목에 집중된 정책 재료라 업종 전반의 판단 근거로 삼지 않습니다."
     }
   ],
   "stocks": [
     {
       "symbol": "NVDA",
-      "sentiment": "neutral",
-      "note": "30일 136.67달러(-2.46%)로 이틀째 내렸고 거래량도 늘었습니다. 22일 급락 당시 저점 부근까지 다시 내려와, 이 가격대가 지지되는지와 1월 1일 수출 통제 법안 발효(보도 기준) 이후 반응을 확인하기 전까지 중립입니다.",
+      "sentiment": "bearish",
+      "note": "31일 134.85달러(-1.33%)로 사흘 연속 내려 22일 급락 당시 수준 아래로 밀렸습니다. 지지로 기대했던 가격대를 지키지 못했고 1월 1일 수출 통제 법안 발효(보도 기준)가 남아, 약세로 낮춥니다.",
       "catalysts": [
         "1월 1일 S. 6088 발효(보도 기준)",
         "중국의 대응 조치(희토류 제한 검토 보도)",
@@ -57,7 +62,7 @@
     {
       "symbol": "AMD",
       "sentiment": "bearish",
-      "note": "30일 473.05달러(-0.82%)로 22일 -5.80% 급락 이후 반등하지 못한 흐름이 이어집니다. 급락 뒤 약한 반등은 책의 관망 조건입니다.",
+      "note": "31일 466.37달러(-1.41%)로 22일 급락 이후 반등하지 못한 채 저점을 낮췄습니다. 급락 뒤 저점 갱신은 책의 관망 조건입니다.",
       "catalysts": [
         "1월 1일 S. 6088 발효(보도 기준)",
         "중국의 대응 조치"
@@ -66,7 +71,7 @@
     {
       "symbol": "META",
       "sentiment": "bearish",
-      "note": "28일 -1.06%, 29일 -0.97%, 30일 -2.34%(705.19달러)로 사흘 연속 내렸고 30일 거래량이 늘었습니다. AI 투자 수익성 의문과 금리 부담이 겹쳐 약세로 낮춥니다.",
+      "note": "31일 703.13달러(-0.29%)로 나흘 연속 내렸습니다. AI 투자 수익성 의문과 금리 부담이 이어집니다.",
       "catalysts": [
         "영국 CMA의 WhatsApp AI 관련 조사",
         "EU 디지털서비스법(DSA) 심사"
@@ -75,7 +80,7 @@
     {
       "symbol": "DIS",
       "sentiment": "neutral",
-      "note": "30일 134.86달러(-0.47%)로 시장보다 덜 내렸습니다. 23일 52주 신고가 보도 뒤 신고가 위에서 유지되는지는 아직 확인되지 않았습니다.",
+      "note": "31일 133.12달러(-1.29%)로 23일 52주 신고가 보도 이후 상승분을 되돌리고 있습니다. 신고가 위에서 유지되지 못해, 이전 돌파 가격대 지지를 확인합니다.",
       "catalysts": [
         "'어벤져스: 둠스데이' 흥행 추이"
       ]
@@ -83,7 +88,7 @@
     {
       "symbol": "AMZN",
       "sentiment": "neutral",
-      "note": "30일 271.84달러(-0.78%)로 274달러 부근 보합 흐름에서 벗어나 내렸습니다. 시장 흐름과 금리에 좌우되는 구간입니다.",
+      "note": "31일 270.02달러(-0.67%)로 274달러 부근에서 밀렸습니다. 시장 흐름과 금리에 좌우되는 구간입니다.",
       "catalysts": [
         "10년물 금리 흐름"
       ]
@@ -91,7 +96,7 @@
     {
       "symbol": "NKE",
       "sentiment": "bearish",
-      "note": "12/17 발표한 2분기 매출이 11% 줄어든 110억 달러로 예상을 밑돌았고 중화권 매출은 29% 급감했습니다. 30일 32.47달러(-2.84%)로 실적 뒤 반등분을 되돌렸습니다.",
+      "note": "12/17 발표한 2분기 매출이 11% 줄어든 110억 달러로 예상을 밑돌았고 중화권 매출은 29% 급감했습니다. 31일 32.44달러(-0.09%)로 실적 이후 저점권에 머물러 있습니다.",
       "catalysts": [
         "중국 매출 회복 여부",
         "연간 가이던스 유지 여부"
@@ -100,7 +105,7 @@
     {
       "symbol": "AMT",
       "sentiment": "bearish",
-      "note": "29일 -1.69%, 30일 196.76달러(-2.06%)로 이틀 연속 밀렸습니다. 의사록이 추가 긴축을 시사하고 10년물이 5% 위라, 리츠에는 부담이 큰 조건입니다.",
+      "note": "31일 195.84달러(-0.47%)로 사흘 연속 내렸습니다. 10년물이 5.21%로 올라 리츠에는 부담이 큰 조건입니다.",
       "catalysts": [
         "10년물 국채 금리",
         "2027/2/1 배당 지급"
@@ -109,28 +114,21 @@
     {
       "symbol": "TMO",
       "sentiment": "bearish",
-      "note": "30일 724.79달러(-0.67%)입니다. 12/10 바이오제약 고객의 설비투자 축소·중국 수요 둔화 우려로 3.4% 하락한 뒤의 흐름이고, CEO의 약 700만 달러 지분 매도도 부담입니다. 오늘(31일) Michael Shafer EVP가 은퇴합니다.",
+      "note": "31일 720.36달러(-0.61%)입니다. 12/10 바이오제약 고객의 설비투자 축소·중국 수요 둔화 우려 이후의 흐름이고, CEO의 약 700만 달러 지분 매도도 부담입니다. 31일 Michael Shafer EVP가 은퇴했고 후임은 확인되지 않았습니다.",
       "catalysts": [
-        "12/31 Michael Shafer EVP 은퇴 (후임 미정)",
+        "EVP 후임 발표 여부",
         "바이오제약 고객 2027년 예산 신호"
       ]
     }
   ],
   "events": [
     {
-      "date": "2026-12-31",
-      "title": "Thermo Fisher EVP Michael Shafer 은퇴",
-      "symbols": [
-        "TMO"
-      ]
-    },
-    {
-      "date": "2026-12-31",
-      "title": "2026년 미국 증시 마지막 거래일"
-    },
-    {
       "date": "2027-01-01",
-      "title": "신정 — 미국 증시 휴장 · S. 6088 서명 없이 발효 예정(보도 기준)"
+      "title": "신정 — 미국 증시 휴장 · S. 6088 서명 없이 발효, 정제 구리 15% 관세 시작(보도 기준)"
+    },
+    {
+      "date": "2027-01-04",
+      "title": "2027년 첫 거래일"
     },
     {
       "date": "2027-01-06",
@@ -143,32 +141,40 @@
   ],
   "sources": [
     {
-      "title": "Stock market today: Dow, S&P 500, Nasdaq fall as Fed minutes bolster chances of multiple 2027 rate hikes (Yahoo Finance)",
-      "url": "https://finance.yahoo.com/markets/live/stock-market-today-wednesday-december-30-dow-sp-500-nasdaq-123530806.html"
+      "title": "Stock market today: Dow, S&P 500, Nasdaq notch single-digit gains in 2026 despite late-year slump (Yahoo Finance)",
+      "url": "https://finance.yahoo.com/markets/live/stock-market-today-dow-sp-500-nasdaq-notch-single-digit-gains-in-2026-despite-late-year-slump-210149147.html"
+    },
+    {
+      "title": "S&P 500 ends 2026 up 6.1% after a four-day slide as oil jumps 6% (MLQ)",
+      "url": "https://mlq.ai/news/sp-500-ends-2026-up-61-after-a-four-day-slide-as-oil-jumps-6/"
+    },
+    {
+      "title": "Stocks close 2026 lower: S&P 500 falls 0.9% as the 10-year yield jumps to 5.21%",
+      "url": "https://thecompanychronicle.com/story/stocks-close-sp500-down-0-9-percent-10-year-yield-5-21-oil-copper-december-31-2026"
+    },
+    {
+      "title": "Stock Market Today Live, December 31, 2026: S&P 500 Falls for a Fourth Month in a Row (StockTitan)",
+      "url": "https://www.stocktitan.net/articles/stock-market-today-live-december-31-2026"
+    },
+    {
+      "title": "Trump shocks markets with copper tariffs, weighing on last trading day of 2026 (NBC News)",
+      "url": "https://www.nbcnews.com/business/markets/trump-copper-tariffs-oil-iran-markets-rcna617217"
+    },
+    {
+      "title": "Freeport, other copper stocks jump overnight as Trump sets 15% tariff",
+      "url": "https://stockanalysis.com/news/us-tariff-refined-copper-imports/"
+    },
+    {
+      "title": "Copper price soars in New York as Trump imposes tariff on refined metal (MINING.COM)",
+      "url": "https://mining.com/copper-price-soars-17-in-new-york-as-trump-imposes-tariff-on-refined-metal"
     },
     {
       "title": "FOMC minutes show Fed going full hawk; Nasdaq sinks to session low (CoinDesk)",
       "url": "https://www.coindesk.com/markets/2026/12/30/fomc-minutes-show-fed-going-full-hawk-nasdaq-sinks-to-session-low"
     },
     {
-      "title": "Hawkish Fed minutes add to stock market woes (investingLive)",
-      "url": "https://investinglive.com/news/investinglive-americas-fx-news-wrap-30-dec-it-s-a-wrap-hawkish-fed-minutes-add-to-stock-market-woes/"
-    },
-    {
-      "title": "US stocks and Treasurys mixed ahead of the release of Fed minutes (AP via Local10)",
-      "url": "https://www.local10.com/business/2026/12/30/us-stocks-and-treasurys-mixed-ahead-of-the-release-of-fed-minutes/"
-    },
-    {
       "title": "The Fed - Meeting calendars and information",
       "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
-    },
-    {
-      "title": "How major US stock indexes fared Tuesday 12/29/2026 (AP via Yahoo Finance)",
-      "url": "https://finance.yahoo.com/markets/world-indices/articles/major-us-stock-indexes-fared-213323473.html"
-    },
-    {
-      "title": "Wall St eases as AI worries, rising yields spur caution (MarketScreener)",
-      "url": "https://www.marketscreener.com/news/wall-st-eases-as-ai-worries-rising-yields-spur-caution-ce7959d8dd8df524"
     },
     {
       "title": "Trump \"Will Not Sign It\"…Export Controls Act S.6088 Becomes Law Unsigned",
@@ -183,24 +189,12 @@
       "url": "https://sanctionsnews.bakermckenzie.com/the-export-controls-modernization-act-passes-congress-tighter-ai-chip-controls-chip-security-requirements-and-more/"
     },
     {
-      "title": "Stock market today: Dow, S&P 500, Nasdaq slip following US strike on Cuba (Yahoo Finance)",
-      "url": "https://finance.yahoo.com/markets/live/stock-market-today-monday-december-28-dow-sp-500-nasdaq-cuba-strike-143308358.html"
-    },
-    {
-      "title": "Trump says he won't sign AI chip export bill S. 6088 (Data Phoenix)",
-      "url": "https://dataphoenix.info/news/trump-s-6088-unsigned-chip-export-bill-2026-12-27"
-    },
-    {
       "title": "Congress passes sweeping expansion of AI chip export controls (TechTarget)",
       "url": "https://www.techtarget.com/news/senate-passes-sweeping-expansion-of-ai-chip-export-controls/886481/"
     },
     {
       "title": "Yahoo Finance 시세(^GSPC, ^IXIC, ^DJI, ^VIX, ^TNX, CL=F, 섹터 ETF, 개별 종목)",
       "url": "https://finance.yahoo.com/quote/%5EGSPC/"
-    },
-    {
-      "title": "Dow closes above 50,000 as year-end rally builds; hot PCE inflation fails to derail stocks",
-      "url": "https://vistapglobal.com/dow-closes-above-50000-as-year-end-rally-builds-hot-pce-inflation-fails-to-derail-stocks-ant-eprx-hack-nvda-modd-mp-ser-spcx-tsla/"
     },
     {
       "title": "American Tower Corporation Announces Board Leadership Transition and Declares Quarterly Distribution",
